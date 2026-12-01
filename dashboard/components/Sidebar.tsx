@@ -8,6 +8,7 @@ import {
   Phone,
   Megaphone,
   Users,
+  Braces,
   Settings,
   Radio,
   LogOut,
@@ -46,6 +47,7 @@ const GRUPOS_CONFIGURACION = [
     items: [
       { href: "/configuracion/empresa", label: "Empresa", Icon: Building2 },
       { href: "/configuracion/ia", label: "Inteligencia Artificial", Icon: Bot },
+      { href: "/configuracion/variables", label: "Variables de llamada", Icon: Braces },
       { href: "/configuracion/contactos", label: "Campos y diseño", Icon: Users },
       { href: "/configuracion/flujos", label: "Flujos de trabajo", Icon: Workflow },
     ],

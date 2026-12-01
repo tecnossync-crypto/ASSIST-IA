@@ -1813,3 +1813,31 @@ export async function obtenerConversacion(contactoId: string, visiblePara?: stri
   if (!res.ok) throw new Error(`Error obteniendo la conversación: HTTP ${res.status}`);
   return res.json();
 }
+
+export type TipoVariableEntrada = "texto" | "numero" | "fecha";
+
+export interface VariableEntrada {
+  nombre: string;
+  etiqueta: string;
+  tipo: TipoVariableEntrada;
+  obligatoria: boolean;
+  ejemplo: string;
+  descripcion: string;
+}
+
+export async function obtenerVariablesEntrada(): Promise<VariableEntrada[]> {
+  const url = new URL("/api/empresa/variables-entrada", BACKEND_URL);
+  url.searchParams.set("empresaId", EMPRESA_ID);
+  const res = await fetch(url, { cache: "no-store" });
+  if (!res.ok) throw new Error(`Error obteniendo las variables: HTTP ${res.status}`);
+  return ((await res.json()) as { variables: VariableEntrada[] }).variables;
+}
+
+export async function guardarVariablesEntrada(variables: VariableEntrada[]): Promise<void> {
+  const res = await fetch(new URL("/api/empresa/variables-entrada", BACKEND_URL), {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ empresaId: EMPRESA_ID, variables }),
+  });
+  if (!res.ok) throw new Error(`Error guardando las variables: HTTP ${res.status}`);
+}

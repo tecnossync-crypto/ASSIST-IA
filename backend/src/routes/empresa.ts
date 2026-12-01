@@ -3,6 +3,7 @@ import { pool } from "../db/pool.js";
 import { clonarVoz } from "../lib/elevenlabs.js";
 import { generarApiKey } from "../lib/api-keys.js";
 import { encriptar } from "../lib/crypto.js";
+import { obtenerVariablesEntrada, sanearVariablesEntrada } from "../lib/variables-entrada.js";
 import { MODOS_ENRUTAMIENTO, type ModoEnrutamiento } from "../lib/agentes.js";
 
 /**
@@ -109,6 +110,33 @@ export async function empresaRoutes(app: FastifyInstance) {
     }
 
     reply.send({ ok: true });
+  });
+
+  // Variables que el CRM manda con cada solicitud de llamada (ver lib/variables-entrada.ts).
+  app.get<{ Querystring: { empresaId?: string } }>("/api/empresa/variables-entrada", async (req, reply) => {
+    if (!req.query.empresaId) {
+      reply.code(400).send({ error: "empresaId es requerido" });
+      return;
+    }
+    reply.send({ variables: await obtenerVariablesEntrada(req.query.empresaId) });
+  });
+
+  app.put<{ Body: { empresaId: string; variables: unknown } }>("/api/empresa/variables-entrada", async (req, reply) => {
+    const { empresaId, variables } = req.body;
+    if (!empresaId || !Array.isArray(variables)) {
+      reply.code(400).send({ error: "empresaId y variables (lista) son requeridos" });
+      return;
+    }
+    const limpias = sanearVariablesEntrada(variables);
+    const r = await pool.query("UPDATE empresas SET variables_entrada = $2 WHERE id = $1 RETURNING id", [
+      empresaId,
+      JSON.stringify(limpias),
+    ]);
+    if (r.rows.length === 0) {
+      reply.code(404).send({ error: "no encontrada" });
+      return;
+    }
+    reply.send({ ok: true, variables: limpias });
   });
 
   // Cómo repartir las llamadas (llamadas normales y transferencias del bot)

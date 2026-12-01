@@ -154,13 +154,12 @@ export default async function IntegracionesPage({
               </li>
               <li>
                 <span className="font-mono text-ink-2">nombre</span> y{" "}
-                <span className="font-mono text-ink-2">apellido</span> — opcionales. Se guardan en Contactos antes de
-                llamar: la IA ya sabe cómo se llama el cliente (puedes usar{" "}
-                <span className="font-mono">{"{{nombre}}"}</span> en el guion) y el asesor lo ve en el panel. También se
+                <span className="font-mono text-ink-2">apellido</span> — opcionales. Ya no se guardan como cliente: se usan en esta llamada. Antes de
+                llamar, la IA ya sabe cómo se llama el cliente (puedes usar{" "}
+                <span className="font-mono">{"{{nombre}}"}</span> en el guion). También se
                 reconocen <span className="font-mono">nombre_cliente</span> y{" "}
-                <span className="font-mono">cliente</span>. Para campos personalizados manda{" "}
-                <span className="font-mono">datos</span>: un objeto con claves = el api_name del campo. La respuesta trae{" "}
-                <span className="font-mono">contacto_guardado</span> con lo que se guardó.
+                <span className="font-mono">cliente</span>. Para más datos manda <span className="font-mono">variables</span>{" "}
+                (ver abajo) y decláralos en Configuración → Variables de llamada para marcarlos obligatorios.
               </li>
               <li>
                 <span className="font-mono text-ink-2">variables</span> — opcional. Datos de ESTA llamada, p. ej.{" "}

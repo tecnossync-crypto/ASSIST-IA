@@ -3,6 +3,7 @@ import {
   Building2,
   Bot,
   Users,
+  Braces,
   Workflow,
   Headset,
   History,
@@ -26,6 +27,12 @@ const SECCIONES = [
     Icon: Bot,
     titulo: "Inteligencia Artificial",
     descripcion: "Prompt, voz, tiempo de respuesta y gestor de llamadas.",
+  },
+  {
+    href: "/configuracion/variables",
+    Icon: Braces,
+    titulo: "Variables de llamada",
+    descripcion: "Los datos que tu sistema manda con cada llamada (aseguradora, vencimiento…) para usarlos en el prompt.",
   },
   {
     href: "/configuracion/contactos",

@@ -1,6 +1,6 @@
 import { pool } from "../db/pool.js";
 import { clienteTwilioEmpresa } from "./twilio-empresa.js";
-import { asegurarContacto, upsertContacto } from "./contactos.js";
+import { obtenerVariablesEntrada, validarVariables } from "./variables-entrada.js";
 import { registrarWebhookRecibido } from "./webhooks-log.js";
 import { evaluarReglaApiLlamadas, proximaOcurrencia } from "./reglas-api-llamadas.js";
 import { primerIdentificador, resolverOperadorExterno } from "./operador-origen.js";
@@ -34,42 +34,6 @@ function primerTexto(cuerpo: Record<string, unknown>, campos: string[], max = 20
     }
   }
   return null;
-}
-
-/**
- * Guarda en Contactos lo que la plataforma mandó del cliente, ANTES de llamar: así la IA ya lo conoce (usa {{nombre}},
- * {{apellido}} y los campos personalizados en el guion) y el asesor lo ve en el panel. Campos: nombre (o
- * nombre_cliente / cliente_nombre / cliente / contacto_nombre), apellido, y `datos` = objeto con claves = api_name de
- * los campos personalizados de Configuración. Lo vacío no pisa lo que ya había.
- */
-async function guardarDatosDelCliente(empresaId: string, numero: string, cuerpo: Record<string, unknown>): Promise<string[]> {
-  const guardados: string[] = [];
-  const nombre = primerTexto(cuerpo, ["nombre", "nombre_cliente", "cliente_nombre", "cliente", "contacto_nombre"]);
-  if (nombre) {
-    await upsertContacto(empresaId, numero, "nombre", nombre);
-    guardados.push("nombre");
-  }
-  const apellido = primerTexto(cuerpo, ["apellido", "apellido_cliente"]);
-  if (apellido) {
-    await upsertContacto(empresaId, numero, "apellido", apellido);
-    guardados.push("apellido");
-  }
-  const datos = cuerpo.datos;
-  if (datos && typeof datos === "object" && !Array.isArray(datos)) {
-    const r = await pool.query<{ campos: { nombre: string; api_name?: string }[] | null }>(
-      "SELECT campos_personalizados AS campos FROM empresas WHERE id = $1",
-      [empresaId]
-    );
-    const porApiName = new Map((r.rows[0]?.campos ?? []).filter((c) => c.api_name).map((c) => [c.api_name as string, c.nombre]));
-    for (const [apiName, valor] of Object.entries(datos as Record<string, unknown>)) {
-      const campo = porApiName.get(apiName);
-      const texto = typeof valor === "string" || typeof valor === "number" ? String(valor).trim().slice(0, 500) : "";
-      if (!campo || !texto) continue;
-      await upsertContacto(empresaId, numero, campo, texto);
-      guardados.push(apiName);
-    }
-  }
-  return guardados;
 }
 
 /**
@@ -129,6 +93,24 @@ export async function procesarSolicitudLlamadaIA(args: {
     return falla(400, "numero es requerido y debe ser un teléfono válido (ej. +18095551234)");
   }
   if (!process.env.PUBLIC_BASE_URL) return { codigo: 500, cuerpo: { error: "PUBLIC_BASE_URL no está configurado" } };
+
+  // ── Variables que la empresa configuró en el panel (Configuración → Variables de llamada): se exigen las
+  // obligatorias y se revisa el formato; las demás que lleguen se aceptan igual.
+  const variablesRecibidas = variablesDeLaLlamada(cuerpo);
+  const validacion = validarVariables(await obtenerVariablesEntrada(empresaId), variablesRecibidas);
+  if (validacion.faltantes.length > 0 || validacion.invalidas.length > 0) {
+    const partes = [
+      validacion.faltantes.length ? `faltan variables obligatorias: ${validacion.faltantes.join(", ")}` : "",
+      validacion.invalidas.length
+        ? `formato inválido: ${validacion.invalidas.map((i) => `${i.nombre} (se espera ${i.esperado})`).join(", ")}`
+        : "",
+    ].filter(Boolean);
+    return falla(400, partes.join("; "), {
+      variables_faltantes: validacion.faltantes,
+      variables_invalidas: validacion.invalidas,
+    });
+  }
+  const variablesFinales = validacion.completas;
 
   // ── Hora opcional: fecha_programada (ISO con zona) o retraso_minutos. Si vienen las dos, manda fecha_programada.
   const fechaProgramada = cuerpo.fecha_programada;
@@ -242,8 +224,6 @@ export async function procesarSolicitudLlamadaIA(args: {
   }
 
   // ── El cliente queda asignado a su propietario (lo que mandó el CRM) y, si hay transferencia a un asesor, le suena a él.
-  await asegurarContacto(empresaId, numero);
-  const datosGuardados = await guardarDatosDelCliente(empresaId, numero, cuerpo).catch(() => [] as string[]);
   const propietario = await mapearPropietarioCliente(empresaId, numero, cuerpo, operadorUsuarioId, fuente);
 
   // ── Reintento si cae en buzón de voz o no contestan (por defecto 1 vez, a los 20 min).
@@ -287,7 +267,7 @@ export async function procesarSolicitudLlamadaIA(args: {
       minutosReintento,
       // Solo tiene sentido si la llamada trae su propio guion (si no, ya se usa el prompt general completo).
       Boolean(promptFinal) && (Boolean(reglaAplicada?.usarPromptGenerico) || esVerdadero(cuerpo.usar_prompt_generico)),
-      JSON.stringify(variablesDeLaLlamada(cuerpo)),
+      JSON.stringify(variablesFinales),
       seguimientos.length ? seguimientos : null,
     ]
   );
@@ -303,8 +283,7 @@ export async function procesarSolicitudLlamadaIA(args: {
     ...infoDepartamento,
     ...(operadorExterno ? { operador_identificado: Boolean(operadorUsuarioId) } : {}),
     ...(referencia ? { referencia } : {}),
-    ...(datosGuardados.length > 0 ? { contacto_guardado: datosGuardados } : {}),
-    variables_recibidas: Object.keys(variablesDeLaLlamada(cuerpo)),
+    variables_recibidas: Object.keys(variablesRecibidas),
     ...(propietario.recibido ? { propietario_identificado: Boolean(propietario.usuarioId) } : {}),
     ...(propietario.propietarioId ? { transferencia_a_propietario: true } : {}),
     reintentos_buzon: reintentos,
