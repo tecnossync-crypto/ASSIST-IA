@@ -35,7 +35,6 @@ const ITEMS = [
   { href: "/llamadas", label: "Llamadas", Icon: Phone },
   { href: "/reportes", label: "Reportes", Icon: BarChart3 },
   { href: "/campanas", label: "Campañas", Icon: Megaphone },
-  { href: "/contactos", label: "Contactos", Icon: Users },
   { href: "/seguimiento", label: "Seguimiento", Icon: CalendarClock },
 ];
 
@@ -103,7 +102,6 @@ export function Sidebar({ sesion }: { sesion: { nombre: string; rol: string; per
     "/llamadas": true,
     "/reportes": permisos.resumen,
     "/campanas": permisos.campanas,
-    "/contactos": permisos.contactos !== "ninguno",
     "/seguimiento": permisos.contactos !== "ninguno",
     "/supervision": permisos.supervision,
   };

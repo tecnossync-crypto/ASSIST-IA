@@ -5,7 +5,7 @@ import { upsertContacto } from "../lib/contactos.js";
 import { aplicarVariablesContacto } from "../lib/variables-prompt.js";
 import { sintetizarVoz } from "../lib/elevenlabs.js";
 import { normalizarNumero } from "../lib/telefono.js";
-import { asegurarContacto } from "../lib/contactos.js";
+import { asegurarContactoParaSeguimiento } from "../lib/contactos.js";
 import { cerrarLlamadaSiClienteTermino, terminarLlamadaCompleta } from "../lib/colgar.js";
 
 /**
@@ -32,7 +32,7 @@ async function proponerSeguimiento(
   );
   if (!l.rows[0]) return;
   const numero = normalizarNumero(l.rows[0].direccion === "saliente" ? l.rows[0].numero_destino : l.rows[0].numero_origen);
-  await asegurarContacto(empresaId, numero);
+  await asegurarContactoParaSeguimiento(empresaId, numero);
   await pool.query(
     `UPDATE contactos SET seguimiento_estado = 'pendiente', seguimiento_origen = 'ia',
             seguimiento_fecha = ($3::timestamp AT TIME ZONE $4), seguimiento_nota = $5, actualizado_en = now()

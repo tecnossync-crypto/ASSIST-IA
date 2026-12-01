@@ -4,32 +4,23 @@ import { normalizarNumero } from "./telefono.js";
 const CAMPOS_DEDICADOS = new Set(["nombre", "apellido"]);
 
 /**
- * Crea o actualiza el perfil del contacto con un dato que el agente acaba
- * de capturar. "nombre"/"apellido" van a sus columnas dedicadas (para
- * poder buscarlos/mostrarlos fácil); cualquier otro campo (los
- * personalizados de cada empresa) va al JSONB `datos`.
+ * La plataforma ya NO registra clientes por su cuenta: solo recibe información y dispara llamadas. Por eso las llamadas,
+ * los webhooks y los flujos dejaron de crear filas en `contactos`. La tabla se conserva únicamente porque ahí viven los
+ * seguimientos (ver `asegurarContactoParaSeguimiento`) y los datos viejos hasta que se decida borrarlos.
+ */
+
+/**
+ * Antes creaba o actualizaba el perfil del contacto con cada dato capturado. Ahora SOLO actualiza si la fila ya existe
+ * (contactos anteriores o con seguimiento); nunca crea una nueva.
  */
 export async function upsertContacto(empresaId: string, numeroCrudo: string, campo: string, valor: string) {
   const numero = normalizarNumero(numeroCrudo);
   const campoNormalizado = campo.trim().toLowerCase();
 
-  if (campoNormalizado === "nombre") {
+  if (campoNormalizado === "nombre" || campoNormalizado === "apellido") {
+    // Los nombres de columna salen de la lista fija de arriba, no del usuario.
     await pool.query(
-      `INSERT INTO contactos (empresa_id, numero, nombre)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (empresa_id, numero)
-       DO UPDATE SET nombre = $3, actualizado_en = now()`,
-      [empresaId, numero, valor]
-    );
-    return;
-  }
-
-  if (campoNormalizado === "apellido") {
-    await pool.query(
-      `INSERT INTO contactos (empresa_id, numero, apellido)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (empresa_id, numero)
-       DO UPDATE SET apellido = $3, actualizado_en = now()`,
+      `UPDATE contactos SET ${campoNormalizado} = $3, actualizado_en = now() WHERE empresa_id = $1 AND numero = $2`,
       [empresaId, numero, valor]
     );
     return;
@@ -37,21 +28,20 @@ export async function upsertContacto(empresaId: string, numeroCrudo: string, cam
 
   if (!CAMPOS_DEDICADOS.has(campoNormalizado)) {
     await pool.query(
-      `INSERT INTO contactos (empresa_id, numero, datos)
-       VALUES ($1, $2, jsonb_build_object($3::text, $4::text))
-       ON CONFLICT (empresa_id, numero)
-       DO UPDATE SET datos = contactos.datos || jsonb_build_object($3::text, $4::text), actualizado_en = now()`,
+      `UPDATE contactos SET datos = datos || jsonb_build_object($3::text, $4::text), actualizado_en = now()
+       WHERE empresa_id = $1 AND numero = $2`,
       [empresaId, numero, campo, valor]
     );
   }
 }
 
-/**
- * Asegura que exista una fila de contacto para este número, aunque el
- * agente todavía no haya capturado ningún dato de él (ej. apenas contestó
- * el teléfono). Así toda llamada deja rastro en el módulo de contactos.
- */
-export async function asegurarContacto(empresaId: string, numeroCrudo: string) {
+/** Ya no crea contactos: las llamadas no dejan perfil. Se mantiene para no tocar cada llamada. */
+export async function asegurarContacto(_empresaId: string, _numeroCrudo: string) {
+  // Intencionalmente vacío.
+}
+
+/** Crea la fila mínima que necesita un seguimiento (los seguimientos viven en la tabla `contactos`). */
+export async function asegurarContactoParaSeguimiento(empresaId: string, numeroCrudo: string) {
   const numero = normalizarNumero(numeroCrudo);
   await pool.query(
     `INSERT INTO contactos (empresa_id, numero) VALUES ($1, $2)

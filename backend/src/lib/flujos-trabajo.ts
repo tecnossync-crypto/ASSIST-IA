@@ -27,12 +27,10 @@ export async function ejecutarAccionPostLlamada(
   const { empresaId, numeroCliente, llamadaId, disparador } = ctx;
   if (flujo.accion === "agregar_etiqueta" && flujo.accion_datos.etiqueta) {
     await pool.query(
-      `INSERT INTO contactos (empresa_id, numero, etiquetas)
-       VALUES ($1, $2, ARRAY[$3::text])
-       ON CONFLICT (empresa_id, numero)
-       DO UPDATE SET
-         etiquetas = ARRAY(SELECT DISTINCT unnest(contactos.etiquetas || ARRAY[$3::text])),
-         actualizado_en = now()`,
+      // Ya no se crean contactos: la etiqueta solo se agrega si el contacto ya existe.
+      `UPDATE contactos
+       SET etiquetas = ARRAY(SELECT DISTINCT unnest(etiquetas || ARRAY[$3::text])), actualizado_en = now()
+       WHERE empresa_id = $1 AND numero = $2`,
       [empresaId, normalizarNumero(numeroCliente), flujo.accion_datos.etiqueta]
     );
   } else if (flujo.accion === "crear_solicitud") {
