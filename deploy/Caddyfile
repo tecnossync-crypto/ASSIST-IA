@@ -35,3 +35,9 @@
 {$DASHBOARD_DOMAIN} {
 	reverse_proxy dashboard:3000
 }
+
+# Dirección anterior del panel: redirige a la nueva para que enlaces y extensiones viejas sigan funcionando.
+# Se puede quitar poniendo DASHBOARD_DOMAIN_ANTERIOR en otro valor o borrando este bloque cuando ya no se use.
+{$DASHBOARD_DOMAIN_ANTERIOR:dashboard.3-147-190-197.sslip.io} {
+	redir https://{$DASHBOARD_DOMAIN}{uri} 302
+}
