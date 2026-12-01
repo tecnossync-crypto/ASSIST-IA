@@ -3,6 +3,7 @@ import { pool } from "../db/pool.js";
 import { clienteTwilioEmpresa, resolverDestinoSaliente } from "../lib/twilio-empresa.js";
 import { registrarFallbackCentral } from "../lib/fallback-central.js";
 import { normalizarNumero } from "../lib/telefono.js";
+import { obtenerVariablesEntrada, sanearMapaVariables, validarVariables } from "../lib/variables-entrada.js";
 
 /**
  * CRUD de campañas de llamadas salientes masivas + su lista de contactos.
@@ -43,7 +44,7 @@ export async function campanasRoutes(app: FastifyInstance) {
     Body: {
       empresaId: string;
       nombre: string;
-      contactos: { numero: string; nombre?: string }[];
+      contactos: { numero: string; nombre?: string; variables?: Record<string, unknown> }[];
       reintentosMax?: number;
       horasEntreReintentos?: number;
       guionOverride?: Record<string, unknown> | null;
@@ -55,6 +56,42 @@ export async function campanasRoutes(app: FastifyInstance) {
 
     if (!empresaId || !nombre || !contactos?.length) {
       reply.code(400).send({ error: "empresaId, nombre y al menos un contacto son requeridos" });
+      return;
+    }
+
+    // Variables de cada fila: se exigen las obligatorias del panel y se revisa el formato, ANTES de crear nada.
+    // Sin números repetidos ("809-555-1234" y "8095551234" son el mismo) ni basura sin dígitos suficientes: no se
+    // le llama dos veces al mismo cliente ni se gastan intentos en números imposibles.
+    const definidas = await obtenerVariablesEntrada(empresaId);
+    const filasValidas: { numero: string; nombre: string | null; variables: Record<string, string> }[] = [];
+    const problemas: string[] = [];
+    const vistos = new Set<string>();
+    contactos.forEach((c, i) => {
+      if (!c.numero) return;
+      const clave = normalizarNumero(c.numero);
+      if (clave.replace(/\D/g, "").length < 7 || vistos.has(clave)) return;
+      vistos.add(clave);
+      const recibidas = sanearMapaVariables(c.variables);
+      if (c.nombre && !recibidas.nombre) recibidas.nombre = c.nombre.trim().slice(0, 200);
+      const v = validarVariables(definidas, recibidas);
+      if (v.faltantes.length || v.invalidas.length) {
+        const partes = [
+          v.faltantes.length ? `falta ${v.faltantes.join(", ")}` : "",
+          ...v.invalidas.map((x) => `${x.nombre} debe ser ${x.esperado}`),
+        ].filter(Boolean);
+        problemas.push(`fila ${i + 1} (${c.numero}): ${partes.join("; ")}`);
+        return;
+      }
+      filasValidas.push({ numero: c.numero, nombre: recibidas.nombre ?? null, variables: v.completas });
+    });
+    if (problemas.length > 0) {
+      reply.code(400).send({
+        error: `${problemas.length} fila(s) no cumplen las variables de llamada: ${problemas.slice(0, 5).join(" | ")}${problemas.length > 5 ? " …" : ""}`,
+      });
+      return;
+    }
+    if (filasValidas.length === 0) {
+      reply.code(400).send({ error: "No hay ningún número válido para llamar" });
       return;
     }
 
@@ -77,17 +114,10 @@ export async function campanasRoutes(app: FastifyInstance) {
       );
       const campanaId = campana.rows[0].id;
 
-      // Sin números repetidos ("809-555-1234" y "8095551234" son el mismo) ni basura sin dígitos suficientes: no se
-      // le llama dos veces al mismo cliente ni se gastan intentos en números imposibles.
-      const vistos = new Set<string>();
-      for (const c of contactos) {
-        if (!c.numero) continue;
-        const clave = normalizarNumero(c.numero);
-        if (clave.replace(/\D/g, "").length < 7 || vistos.has(clave)) continue;
-        vistos.add(clave);
+      for (const fila of filasValidas) {
         await client.query(
-          `INSERT INTO campana_contactos (campana_id, empresa_id, numero, nombre) VALUES ($1, $2, $3, $4)`,
-          [campanaId, empresaId, c.numero, c.nombre ?? null]
+          `INSERT INTO campana_contactos (campana_id, empresa_id, numero, nombre, variables) VALUES ($1, $2, $3, $4, $5)`,
+          [campanaId, empresaId, fila.numero, fila.nombre, JSON.stringify(fila.variables)]
         );
       }
 

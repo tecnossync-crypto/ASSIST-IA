@@ -44,10 +44,16 @@ export async function armarResultadoLlamada(llamadaId: string, disparador: strin
   const llamada = l.rows[0];
   if (!llamada) throw new Error("La llamada ya no existe");
 
-  const [pedido, transcripcion, grabacion, datos] = await Promise.all([
+  const [pedido, campana, transcripcion, grabacion, datos] = await Promise.all([
     pool.query(
       `SELECT referencia, variables, origen, intento FROM llamadas_webhook WHERE call_sid = $1 ORDER BY creado_en DESC LIMIT 1`,
       [llamada.call_sid]
+    ),
+    pool.query(
+      `SELECT cc.variables, c.nombre AS campana FROM llamadas l
+       JOIN campana_contactos cc ON cc.id = l.campana_contacto_id JOIN campanas c ON c.id = cc.campana_id
+       WHERE l.id = $1`,
+      [llamadaId]
     ),
     pool.query(
       `SELECT texto_completo, resumen_motivo, resumen_solicitud, resumen_resultado, accion_pendiente
@@ -82,7 +88,8 @@ export async function armarResultadoLlamada(llamadaId: string, disparador: strin
     finalizada_en: llamada.finalizada_en,
     referencia: pedido.rows[0]?.referencia ?? null,
     intento: pedido.rows[0]?.intento ?? null,
-    variables: pedido.rows[0]?.variables ?? {},
+    variables: pedido.rows[0]?.variables ?? campana.rows[0]?.variables ?? {},
+    ...(campana.rows[0] ? { campana: campana.rows[0].campana } : {}),
     datos_capturados: Object.fromEntries(datos.rows.map((d: { campo: string; valor: string }) => [d.campo, d.valor])),
     resumen: t
       ? { motivo: t.resumen_motivo, solicitud: t.resumen_solicitud, resultado: t.resumen_resultado, accion_pendiente: t.accion_pendiente }

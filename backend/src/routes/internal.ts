@@ -383,8 +383,8 @@ export async function internalRoutes(app: FastifyInstance) {
     async (req, reply) => {
       const { campanaContactoId } = req.params;
 
-      const contacto = await pool.query<{ campana_id: string; empresa_id: string; numero: string }>(
-        "SELECT campana_id, empresa_id, numero FROM campana_contactos WHERE id = $1",
+      const contacto = await pool.query<{ campana_id: string; empresa_id: string; numero: string; variables: Record<string, string> | null }>(
+        "SELECT campana_id, empresa_id, numero, variables FROM campana_contactos WHERE id = $1",
         [campanaContactoId]
       );
       if (contacto.rows.length === 0) {
@@ -392,6 +392,7 @@ export async function internalRoutes(app: FastifyInstance) {
         return;
       }
       const { campana_id: campanaId, empresa_id: empresaId, numero } = contacto.rows[0];
+      const variablesFila = contacto.rows[0].variables ?? {};
 
       const [empresa, campana] = await Promise.all([
         pool.query(
@@ -415,11 +416,11 @@ export async function internalRoutes(app: FastifyInstance) {
       const override = campana.rows[0]?.guion_override ?? {};
       const guionCombinado = { ...empresaRow.guion_agente, ...override };
       const [{ guion: guionConVariables, contacto: contactoConocido }, colas] = await Promise.all([
-        aplicarVariablesContacto(guionCombinado, empresaRow.campos_personalizados ?? [], empresaId, numero),
+        aplicarVariablesContacto(guionCombinado, empresaRow.campos_personalizados ?? [], empresaId, numero, variablesFila),
         obtenerColasParaPrompt(empresaId),
       ]);
 
-      reply.send({ ...empresaRow, guion_agente: guionConVariables, colas, contacto_conocido: contactoConocido });
+      reply.send({ ...empresaRow, guion_agente: guionConVariables, colas, contacto_conocido: contactoConocido, datos_llamada: variablesFila });
     }
   );
 

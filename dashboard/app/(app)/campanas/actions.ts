@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { crearCampana, iniciarCampana, pausarCampana } from "@/lib/api";
+import { parseTablaLlamadas } from "@/lib/csv";
 
 export async function crearCampanaAction(formData: FormData) {
   const nombre = String(formData.get("nombre") ?? "").trim();
@@ -11,27 +12,24 @@ export async function crearCampanaAction(formData: FormData) {
   const horasEntreReintentos = parseFloat(String(formData.get("horas_entre_reintentos") ?? "4")) || 1;
   const promptOverride = String(formData.get("prompt_override") ?? "").trim();
 
-  // Cada línea: "numero" o "numero, nombre".
-  const contactos = contactosRaw
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .map((linea) => {
-      const [numero, ...resto] = linea.split(",");
-      const nombreContacto = resto.join(",").trim();
-      return { numero: numero.trim(), nombre: nombreContacto || undefined };
-    })
-    .filter((c) => c.numero);
+  // Una línea por número; con encabezado, cada columna extra es una variable de esa llamada (ver lib/csv.ts).
+  const contactos = parseTablaLlamadas(contactosRaw).filas;
 
   if (!nombre || contactos.length === 0) return;
 
-  const { campanaId } = await crearCampana({
-    nombre,
-    contactos,
-    reintentosMax,
-    horasEntreReintentos,
-    guionOverride: promptOverride ? { prompt_personalizado: promptOverride } : null,
-  });
+  let campanaId: string;
+  try {
+    ({ campanaId } = await crearCampana({
+      nombre,
+      contactos,
+      reintentosMax,
+      horasEntreReintentos,
+      guionOverride: promptOverride ? { prompt_personalizado: promptOverride } : null,
+    }));
+  } catch (err) {
+    // En producción Next oculta el texto de los errores de acciones: se muestra en la propia página.
+    redirect(`/campanas?error=${encodeURIComponent(err instanceof Error ? err.message : "No se pudo crear la campaña")}`);
+  }
 
   revalidatePath("/campanas");
   redirect(`/campanas/${campanaId}`);

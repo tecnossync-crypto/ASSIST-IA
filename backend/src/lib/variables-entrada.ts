@@ -72,3 +72,16 @@ export function validarVariables(
   }
   return { faltantes, invalidas, completas };
 }
+
+/** Mapa de variables de una fila (campaña): solo claves válidas con valor simple, máximo 40, textos acotados. */
+export function sanearMapaVariables(crudo: unknown): Record<string, string> {
+  const r: Record<string, string> = {};
+  if (!crudo || typeof crudo !== "object" || Array.isArray(crudo)) return r;
+  for (const [clave, valor] of Object.entries(crudo as Record<string, unknown>)) {
+    if (Object.keys(r).length >= 40) break;
+    if (!NOMBRE_VALIDO.test(clave)) continue;
+    if (typeof valor !== "string" && typeof valor !== "number" && typeof valor !== "boolean") continue;
+    r[clave] = String(valor).trim().slice(0, 500);
+  }
+  return r;
+}

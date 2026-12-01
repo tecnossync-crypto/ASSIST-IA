@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ChevronDown, Megaphone, Pause, Play, Plus, Rocket } from "lucide-react";
-import { listarCampanas, obtenerEmpresa } from "@/lib/api";
+import { listarCampanas, obtenerVariablesEntrada } from "@/lib/api";
 import { formatFechaHora } from "@/lib/format";
 import { crearCampanaAction, iniciarCampanaAction, pausarCampanaAction } from "./actions";
 import { CampanaContactosInput } from "@/components/CampanaContactosInput";
@@ -11,8 +11,9 @@ const CAMPO =
   "w-full rounded-lg border border-edge bg-surface px-3 py-2 text-sm text-ink focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20";
 const ETIQUETA = "text-sm font-medium text-ink-2";
 
-export default async function CampanasPage() {
-  const [campanas, empresa] = await Promise.all([listarCampanas(), obtenerEmpresa()]);
+export default async function CampanasPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+  const { error } = await searchParams;
+  const [campanas, variables] = await Promise.all([listarCampanas(), obtenerVariablesEntrada().catch(() => [])]);
 
   const activas = campanas.filter((c) => c.estado === "en_curso").length;
   const totalContactos = campanas.reduce((s, c) => s + Number(c.total_contactos), 0);
@@ -25,6 +26,12 @@ export default async function CampanasPage() {
         titulo="Campañas"
         descripcion="Llamadas salientes masivas con reintentos automáticos si no contestan."
       />
+
+      {error && (
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-500/30 dark:bg-red-950 dark:text-red-200">
+          No se creó la campaña: {error}
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Metrica Icon={Megaphone} etiqueta="Campañas" valor={campanas.length} />
@@ -39,7 +46,7 @@ export default async function CampanasPage() {
         />
       </div>
 
-      <details className="group rounded-xl border border-edge bg-surface shadow-sm">
+      <details open={Boolean(error)} className="group rounded-xl border border-edge bg-surface shadow-sm">
         <summary className="flex cursor-pointer list-none select-none items-center justify-between gap-2 px-5 py-3.5">
           <span className="flex items-center gap-2.5 text-sm font-semibold text-ink">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-500/10 dark:text-indigo-300">
@@ -61,7 +68,7 @@ export default async function CampanasPage() {
             <label htmlFor="contactos" className={ETIQUETA}>
               Números a llamar
             </label>
-            <CampanaContactosInput etiquetas={empresa.etiquetas_disponibles} />
+            <CampanaContactosInput variables={variables} />
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

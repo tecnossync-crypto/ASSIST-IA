@@ -1,95 +1,67 @@
 "use client";
 
-import { useState } from "react";
-import { Tag, Loader2 } from "lucide-react";
-import { ImportarContactosCSV } from "./ImportarContactosCSV";
-import type { EtiquetaDisponible } from "@/lib/api";
+import { useMemo, useState } from "react";
+import { parseTablaLlamadas } from "@/lib/csv";
+import type { VariableEntrada } from "@/lib/api";
+import { ImportarLlamadasCSV } from "./ImportarLlamadasCSV";
 
-export function CampanaContactosInput({ etiquetas }: { etiquetas: EtiquetaDisponible[] }) {
+/**
+ * Lista de la campaña: números con sus datos. La primera línea puede ser el encabezado (numero, nombre, aseguradora,
+ * vencimiento…): cada columna extra es una variable de esa llamada. Muestra qué entendió y avisa si falta alguna
+ * variable obligatoria de Configuración → Variables de llamada.
+ */
+export function CampanaContactosInput({ variables }: { variables: VariableEntrada[] }) {
   const [valor, setValor] = useState("");
-  const [etiquetaElegida, setEtiquetaElegida] = useState("");
-  const [cargando, setCargando] = useState(false);
-  const [mensaje, setMensaje] = useState("");
+  const tabla = useMemo(() => parseTablaLlamadas(valor), [valor]);
 
-  async function agregarPorEtiqueta() {
-    if (!etiquetaElegida) return;
-    setCargando(true);
-    setMensaje("");
-    try {
-      const res = await fetch(`/api/contactos/por-etiqueta?etiqueta=${encodeURIComponent(etiquetaElegida)}`);
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Error buscando contactos");
-
-      const existentes = new Set(
-        valor
-          .split("\n")
-          .map((l) => l.split(",")[0]?.trim())
-          .filter(Boolean)
-      );
-      const nuevas = (data.contactos as { numero: string; nombre: string | null; apellido: string | null }[])
-        .filter((c) => !existentes.has(c.numero))
-        .map((c) => {
-          const nombreCompleto = [c.nombre, c.apellido].filter(Boolean).join(" ");
-          return nombreCompleto ? `${c.numero}, ${nombreCompleto}` : c.numero;
-        });
-
-      if (nuevas.length === 0) {
-        setMensaje("No hay contactos nuevos con esa etiqueta (o ya estaban en la lista).");
-      } else {
-        setValor((v) => (v.trim() ? `${v.trim()}\n${nuevas.join("\n")}` : nuevas.join("\n")));
-        setMensaje(`Se agregaron ${nuevas.length} contacto(s) con la etiqueta "${etiquetaElegida}".`);
-      }
-    } catch (err) {
-      setMensaje(err instanceof Error ? err.message : "Error desconocido");
-    } finally {
-      setCargando(false);
-    }
-  }
+  const faltantes = variables.filter((v) => v.obligatoria && tabla.filas.length > 0 && !tabla.columnas.includes(v.nombre));
+  const extras = tabla.columnas.filter((c) => !variables.some((v) => v.nombre === c));
+  const ejemploEncabezado = ["numero", "nombre", ...variables.slice(0, 3).map((v) => v.nombre)].join(",");
 
   return (
     <div className="flex flex-col gap-2">
-      {etiquetas.length > 0 && (
-        <div className="flex items-center gap-2 rounded-md border border-indigo-200 bg-indigo-50/50 p-2">
-          <Tag size={14} className="flex-shrink-0 text-indigo-600" />
-          <select
-            value={etiquetaElegida}
-            onChange={(e) => setEtiquetaElegida(e.target.value)}
-            className="flex-1 rounded-md border border-edge bg-surface px-2 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-          >
-            <option value="">Agregar contactos por etiqueta…</option>
-            {etiquetas.map((e) => (
-              <option key={e.nombre} value={e.nombre}>
-                {e.nombre}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={agregarPorEtiqueta}
-            disabled={!etiquetaElegida || cargando}
-            className="flex items-center gap-1 rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
-          >
-            {cargando && <Loader2 size={12} className="animate-spin" />}
-            Agregar
-          </button>
-        </div>
-      )}
-      {mensaje && <p className="text-xs text-muted">{mensaje}</p>}
-
       <textarea
         id="contactos"
         name="contactos"
         required
-        rows={6}
+        rows={7}
         value={valor}
         onChange={(e) => setValor(e.target.value)}
-        placeholder={"+18095551234, Juan Pérez\n+18095555678"}
-        className="rounded-md border border-edge px-3 py-2 text-sm font-mono focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        placeholder={`${ejemploEncabezado}\n+18095551234,Juan Pérez${variables.slice(0, 3).map(() => ",...").join("")}`}
+        className="rounded-md border border-edge px-3 py-2 font-mono text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
       />
-      <p className="text-xs text-muted">Un número por línea. Formato: número o número, nombre.</p>
-      <ImportarContactosCSV
-        onImportar={(texto) => setValor((v) => (v.trim() ? `${v.trim()}\n${texto}` : texto))}
-      />
+      <ImportarLlamadasCSV onImportar={setValor} />
+
+      {tabla.filas.length > 0 && (
+        <div className="flex flex-col gap-1 rounded-md bg-surface-2 p-2.5 text-xs text-ink-2">
+          <p>
+            <b>{tabla.filas.length}</b> número(s).{" "}
+            {tabla.columnas.length > 0 ? (
+              <>
+                Variables de cada llamada:{" "}
+                {tabla.columnas.map((c) => (
+                  <code key={c} className="mr-1 rounded bg-surface px-1 py-0.5 font-mono">{`{{${c}}}`}</code>
+                ))}
+              </>
+            ) : (
+              "Sin variables: solo el número."
+            )}
+          </p>
+          {faltantes.length > 0 && (
+            <p className="text-red-600">
+              Falta la columna obligatoria: {faltantes.map((v) => v.nombre).join(", ")}. La campaña no se creará sin ella.
+            </p>
+          )}
+          {extras.length > 0 && variables.length > 0 && (
+            <p className="text-muted">No están en Variables de llamada (igual se usan): {extras.join(", ")}.</p>
+          )}
+        </div>
+      )}
+
+      <p className="text-xs text-muted">
+        Una línea por número. Con encabezado (<span className="font-mono">numero,nombre,aseguradora,…</span>) cada columna
+        extra queda como variable para el prompt. Sin encabezado: número o número, nombre. Desde Excel: Guardar como CSV.
+      </p>
     </div>
   );
 }

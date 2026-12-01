@@ -431,7 +431,7 @@ export async function listarCampanas(): Promise<CampanaResumen[]> {
 
 export async function crearCampana(data: {
   nombre: string;
-  contactos: { numero: string; nombre?: string }[];
+  contactos: { numero: string; nombre?: string; variables?: Record<string, string> }[];
   reintentosMax: number;
   horasEntreReintentos: number;
   guionOverride?: GuionAgente | null;
