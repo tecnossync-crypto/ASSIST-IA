@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { pool } from "../db/pool.js";
 import { requireInternalKey } from "../lib/internal-auth.js";
 import { upsertContacto } from "../lib/contactos.js";
+import { ejecutarFlujosTrabajo } from "../lib/flujos-trabajo.js";
 import { aplicarVariablesContacto } from "../lib/variables-prompt.js";
 import { sintetizarVoz } from "../lib/elevenlabs.js";
 import { normalizarNumero } from "../lib/telefono.js";
@@ -160,12 +161,14 @@ export async function internalRoutes(app: FastifyInstance) {
       seguimientoFecha?: string;
       seguimientoZona?: string;
       satisfaccion?: "positiva" | "neutral" | "negativa";
+      interes?: "interesado" | "no_interesado" | "indeciso";
     };
   }>("/internal/llamadas/:callSid/transcripcion", async (req, reply) => {
     const { callSid } = req.params;
     const { textoCompleto, resumenMotivo, resumenSolicitud, resumenResultado, accionPendiente, satisfaccion } =
       req.body;
     const { seguimientoFecha, seguimientoZona } = req.body;
+    const interes = ["interesado", "no_interesado", "indeciso"].includes(req.body.interes ?? "") ? req.body.interes : undefined;
 
     const llamada = await pool.query<{ id: string; empresa_id: string }>(
       "SELECT id, empresa_id FROM llamadas WHERE call_sid = $1",
@@ -181,8 +184,8 @@ export async function internalRoutes(app: FastifyInstance) {
 
     await pool.query(
       `INSERT INTO transcripciones
-         (empresa_id, llamada_id, texto_completo, resumen_motivo, resumen_solicitud, resumen_resultado, accion_pendiente, satisfaccion)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+         (empresa_id, llamada_id, texto_completo, resumen_motivo, resumen_solicitud, resumen_resultado, accion_pendiente, satisfaccion, interes)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
         empresaId,
         llamadaId,
@@ -192,11 +195,29 @@ export async function internalRoutes(app: FastifyInstance) {
         resumenResultado ?? null,
         accionPendiente ?? null,
         satisfaccion ?? null,
+        interes ?? null,
       ]
     );
 
+    // Flujos "el cliente no está / sí está interesado" (p. ej. dejar de insistirle). Corren ANTES de proponer un
+    // seguimiento para que, si la regla corta los seguimientos, el que propone la IA no quede después.
+    if (interes === "no_interesado" || interes === "interesado") {
+      const l = await pool.query<{ direccion: string; numero_origen: string; numero_destino: string }>(
+        "SELECT direccion, numero_origen, numero_destino FROM llamadas WHERE id = $1",
+        [llamadaId]
+      );
+      if (l.rows[0]) {
+        await ejecutarFlujosTrabajo({
+          empresaId,
+          disparador: interes === "no_interesado" ? "cliente_no_interesado" : "cliente_interesado",
+          numeroCliente: l.rows[0].direccion === "entrante" ? l.rows[0].numero_origen : l.rows[0].numero_destino,
+          llamadaId,
+        }).catch((err) => app.log.error({ err, callSid }, "Error ejecutando flujos por interés del cliente"));
+      }
+    }
+
     // La IA dedujo que el cliente pidió que lo vuelvan a llamar: queda como seguimiento propuesto para su vendedor.
-    if (seguimientoFecha) {
+    if (seguimientoFecha && interes !== "no_interesado") {
       await proponerSeguimiento(llamadaId, empresaId, seguimientoFecha, seguimientoZona, accionPendiente).catch((err) =>
         app.log.error({ err, callSid }, "No se pudo registrar el seguimiento propuesto por la IA")
       );

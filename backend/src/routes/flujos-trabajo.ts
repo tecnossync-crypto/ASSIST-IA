@@ -57,6 +57,29 @@ export async function flujosTrabajoRoutes(app: FastifyInstance) {
     reply.send({ ok: true, id: result.rows[0].id });
   });
 
+  // Números a los que ya no se debe llamar (los llena el flujo "pausar número").
+  app.get<{ Querystring: { empresaId?: string } }>("/api/numeros-pausados", async (req, reply) => {
+    if (!req.query.empresaId) {
+      reply.code(400).send({ error: "empresaId es requerido" });
+      return;
+    }
+    const r = await pool.query(
+      `SELECT id, numero, hasta, motivo, creado_en FROM numeros_pausados
+       WHERE empresa_id = $1 AND (hasta IS NULL OR hasta > now()) ORDER BY creado_en DESC LIMIT 500`,
+      [req.query.empresaId]
+    );
+    reply.send({ pausados: r.rows });
+  });
+
+  app.delete<{ Params: { id: string }; Querystring: { empresaId?: string } }>("/api/numeros-pausados/:id", async (req, reply) => {
+    if (!req.query.empresaId) {
+      reply.code(400).send({ error: "empresaId es requerido" });
+      return;
+    }
+    await pool.query("DELETE FROM numeros_pausados WHERE id = $1 AND empresa_id = $2", [req.params.id, req.query.empresaId]);
+    reply.send({ ok: true });
+  });
+
   app.post<{ Params: { id: string } }>("/api/flujos-trabajo/:id/activar", async (req, reply) => {
     await pool.query("UPDATE flujos_trabajo SET activo = true WHERE id = $1", [req.params.id]);
     reply.send({ ok: true });

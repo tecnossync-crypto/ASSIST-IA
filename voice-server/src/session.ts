@@ -164,6 +164,7 @@ export class ConversationSession {
       seguimientoFecha: resumen?.seguimientoFecha || undefined,
       seguimientoZona: resumen?.seguimientoZona,
       satisfaccion: resumen?.satisfaccion ?? undefined,
+      interes: resumen?.interes ?? undefined,
     }).catch((err) => {
       console.error(`[${this.callSid}] error guardando transcripción:`, err);
     });

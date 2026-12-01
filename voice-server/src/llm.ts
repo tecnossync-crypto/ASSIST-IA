@@ -303,6 +303,8 @@ export interface ResumenLlamada {
   seguimientoFecha: string;
   seguimientoZona: string;
   satisfaccion: "positiva" | "neutral" | "negativa" | null;
+  /** Interés del cliente en lo que se le ofreció; null si no hay base en la conversación. */
+  interes: "interesado" | "no_interesado" | "indeciso" | null;
 }
 
 /**
@@ -346,7 +348,11 @@ export async function generarResumen(
             'Para "satisfaccion": clasifica el TONO del cliente tal como se ve en el texto (quejas, frustración o ' +
             'palabras negativas = "negativa"; agradecimiento, acuerdo o resolución clara = "positiva"; todo lo ' +
             'demás, incluida una llamada demasiado corta para saber = "neutral"). No la infieras del resultado de ' +
-            "la llamada si el cliente no expresó nada — usa \"neutral\" por defecto.",
+            "la llamada si el cliente no expresó nada — usa \"neutral\" por defecto.\n\n" +
+            'Para "interes": "no_interesado" SOLO si el cliente rechazó claramente lo que se le ofreció o pidió que no lo ' +
+            'llamen más (ej. "no me interesa", "ya no quiero", "no me llamen más", "ya renové con otra"); "interesado" si ' +
+            'mostró interés, pidió información o aceptó; "indeciso" si dijo que lo piensa o no se decide; "" si la ' +
+            'conversación no da base para saberlo (llamada muy corta, buzón, no se habló del producto). Nunca lo infieras.',
         },
         { role: "user", content: `Transcripción:\n${transcripcionPlano}` },
       ],
@@ -365,6 +371,7 @@ export async function generarResumen(
       seguimientoFecha: typeof json.seguimientoFecha === "string" ? json.seguimientoFecha.trim() : "",
       seguimientoZona: zona,
       satisfaccion: satisfaccionesValidas.includes(json.satisfaccion) ? json.satisfaccion : null,
+      interes: ["interesado", "no_interesado", "indeciso"].includes(json.interes) ? json.interes : null,
     };
   } catch (err) {
     console.error("Error generando resumen de llamada:", err);

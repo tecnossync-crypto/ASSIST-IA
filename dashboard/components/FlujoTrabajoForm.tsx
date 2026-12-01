@@ -12,9 +12,11 @@ const DISPARADORES = [
   { valor: "llamada_completada", label: "La llamada termina completada (sin transferir)" },
   { valor: "llamada_transferida", label: "La llamada termina transferida a un humano" },
   { valor: "llamada_no_contesta", label: "El cliente no contesta / falla / ocupado" },
+  { valor: "cliente_no_interesado", label: "El cliente dice que NO le interesa" },
+  { valor: "cliente_interesado", label: "El cliente muestra interés" },
 ];
 
-type Accion = "enviar_webhook" | "crear_solicitud";
+type Accion = "enviar_webhook" | "crear_solicitud" | "detener_seguimientos" | "pausar_numero";
 
 export function FlujoTrabajoForm({ variables }: { variables: VariableEntrada[] }) {
   const [accion, setAccion] = useState<Accion>("enviar_webhook");
@@ -73,6 +75,8 @@ export function FlujoTrabajoForm({ variables }: { variables: VariableEntrada[] }
         <select id="accion" name="accion" value={accion} onChange={(e) => setAccion(e.target.value as Accion)} className={campo}>
           <option value="enviar_webhook">Enviar el resultado a mi sistema (CRM)</option>
           <option value="crear_solicitud">Crear una solicitud de seguimiento</option>
+          <option value="detener_seguimientos">Dejar de insistir: cancelar sus llamadas y seguimientos pendientes</option>
+          <option value="pausar_numero">No volver a llamarle (por un tiempo o siempre)</option>
         </select>
       </div>
 
@@ -101,6 +105,27 @@ export function FlujoTrabajoForm({ variables }: { variables: VariableEntrada[] }
             listos; si tu sistema no responde se reintenta 3 veces.
           </p>
         </div>
+      )}
+
+      {accion === "pausar_numero" && (
+        <div className="flex flex-col gap-2 rounded-md border border-dashed border-edge p-3">
+          <label htmlFor="dias_pausa" className="text-sm text-ink-2">
+            ¿Cuántos días no se le llama?
+          </label>
+          <input id="dias_pausa" name="dias_pausa" type="number" min={0} max={3650} defaultValue={90} className={`${campo} w-28`} />
+          <p className="text-xs text-muted">
+            0 = sin fecha de fin. Durante la pausa se rechazan las solicitudes de llamada a ese número (tu CRM recibe
+            ok con <span className="font-mono">omitida: true</span>), no se hacen reintentos y no entra a campañas. Además se
+            cancelan sus llamadas pendientes. Puedes quitar la pausa antes desde esta pantalla.
+          </p>
+        </div>
+      )}
+
+      {accion === "detener_seguimientos" && (
+        <p className="rounded-md border border-dashed border-edge p-3 text-xs text-muted">
+          Cancela las llamadas pendientes de ese número (reintentos, seguimientos escalonados, cola) y el seguimiento que
+          propuso la IA. No bloquea llamadas nuevas: si tu CRM lo vuelve a pedir, se le llama.
+        </p>
       )}
 
       {accion === "crear_solicitud" && (

@@ -843,8 +843,16 @@ export type DisparadorFlujo =
   | "llamada_completada"
   | "llamada_no_contesta"
   | "llamada_transferida"
+  | "cliente_no_interesado"
+  | "cliente_interesado"
   | "etiqueta_agregada";
-export type AccionFlujo = "agregar_etiqueta" | "crear_solicitud" | "llamar_contacto" | "enviar_webhook";
+export type AccionFlujo =
+  | "agregar_etiqueta"
+  | "crear_solicitud"
+  | "llamar_contacto"
+  | "enviar_webhook"
+  | "detener_seguimientos"
+  | "pausar_numero";
 
 export interface FlujoTrabajo {
   id: string;
@@ -861,6 +869,7 @@ export interface FlujoTrabajo {
     retraso_minutos?: number | string;
     url?: string;
     incluir_transcripcion?: boolean | string;
+    dias?: number | string;
   };
   activo: boolean;
   creado_en: string;
@@ -901,6 +910,29 @@ export async function activarFlujoTrabajo(id: string): Promise<void> {
 export async function desactivarFlujoTrabajo(id: string): Promise<void> {
   const res = await fetch(new URL(`/api/flujos-trabajo/${id}/desactivar`, BACKEND_URL), { method: "POST" });
   if (!res.ok) throw new Error(`Error desactivando flujo: HTTP ${res.status}`);
+}
+
+export interface NumeroPausado {
+  id: string;
+  numero: string;
+  hasta: string | null;
+  motivo: string | null;
+  creado_en: string;
+}
+
+export async function listarNumerosPausados(): Promise<NumeroPausado[]> {
+  const url = new URL("/api/numeros-pausados", BACKEND_URL);
+  url.searchParams.set("empresaId", EMPRESA_ID);
+  const res = await fetch(url, { cache: "no-store" });
+  if (!res.ok) throw new Error(`Error listando números en pausa: HTTP ${res.status}`);
+  return ((await res.json()) as { pausados: NumeroPausado[] }).pausados;
+}
+
+export async function quitarNumeroPausado(id: string): Promise<void> {
+  const url = new URL(`/api/numeros-pausados/${id}`, BACKEND_URL);
+  url.searchParams.set("empresaId", EMPRESA_ID);
+  const res = await fetch(url, { method: "DELETE" });
+  if (!res.ok) throw new Error(`Error quitando la pausa: HTTP ${res.status}`);
 }
 
 export async function eliminarFlujoTrabajo(id: string): Promise<void> {

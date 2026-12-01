@@ -3,6 +3,7 @@ import { pool } from "../db/pool.js";
 import { clienteTwilioEmpresa, resolverDestinoSaliente } from "../lib/twilio-empresa.js";
 import { registrarFallbackCentral } from "../lib/fallback-central.js";
 import { normalizarNumero } from "../lib/telefono.js";
+import { numeroPausado } from "../lib/pausas.js";
 import { obtenerVariablesEntrada, sanearMapaVariables, validarVariables } from "../lib/variables-entrada.js";
 
 /**
@@ -90,8 +91,18 @@ export async function campanasRoutes(app: FastifyInstance) {
       });
       return;
     }
+    // Números en pausa (un flujo decidió no volver a llamarles): no entran a la campaña.
+    let enPausa = 0;
+    for (let i = filasValidas.length - 1; i >= 0; i--) {
+      if (await numeroPausado(empresaId, filasValidas[i].numero)) {
+        filasValidas.splice(i, 1);
+        enPausa++;
+      }
+    }
     if (filasValidas.length === 0) {
-      reply.code(400).send({ error: "No hay ningún número válido para llamar" });
+      reply.code(400).send({
+        error: enPausa > 0 ? `Los ${enPausa} número(s) están en pausa (no se les debe llamar); no hay a quién llamar.` : "No hay ningún número válido para llamar",
+      });
       return;
     }
 
@@ -122,7 +133,7 @@ export async function campanasRoutes(app: FastifyInstance) {
       }
 
       await client.query("COMMIT");
-      reply.send({ ok: true, campanaId });
+      reply.send({ ok: true, campanaId, omitidos_en_pausa: enPausa });
     } catch (err) {
       await client.query("ROLLBACK");
       app.log.error(err, "Error creando campaña");

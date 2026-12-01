@@ -56,7 +56,7 @@ export async function armarResultadoLlamada(llamadaId: string, disparador: strin
       [llamadaId]
     ),
     pool.query(
-      `SELECT texto_completo, resumen_motivo, resumen_solicitud, resumen_resultado, accion_pendiente
+      `SELECT texto_completo, resumen_motivo, resumen_solicitud, resumen_resultado, accion_pendiente, interes
        FROM transcripciones WHERE llamada_id = $1 ORDER BY creado_en DESC LIMIT 1`,
       [llamadaId]
     ),
@@ -91,6 +91,7 @@ export async function armarResultadoLlamada(llamadaId: string, disparador: strin
     variables: pedido.rows[0]?.variables ?? campana.rows[0]?.variables ?? {},
     ...(campana.rows[0] ? { campana: campana.rows[0].campana } : {}),
     datos_capturados: Object.fromEntries(datos.rows.map((d: { campo: string; valor: string }) => [d.campo, d.valor])),
+    interes: t?.interes ?? null,
     resumen: t
       ? { motivo: t.resumen_motivo, solicitud: t.resumen_solicitud, resultado: t.resumen_resultado, accion_pendiente: t.accion_pendiente }
       : null,

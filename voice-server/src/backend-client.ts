@@ -83,6 +83,7 @@ export async function guardarTranscripcion(
     seguimientoFecha?: string;
     seguimientoZona?: string;
     satisfaccion?: "positiva" | "neutral" | "negativa";
+    interes?: "interesado" | "no_interesado" | "indeciso";
   }
 ) {
   await internalFetch(`/internal/llamadas/${callSid}/transcripcion`, {

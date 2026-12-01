@@ -1,5 +1,6 @@
 import { pool } from "../db/pool.js";
 import { encolarLlamadaIA } from "./cola-salida-ia.js";
+import { numeroPausado } from "./pausas.js";
 
 /** Reintentos por defecto de una solicitud de la API, si no manda `reintentos_buzon` / `minutos_reintento`. */
 export function reintentosPorDefecto(): { reintentos: number; minutos: number } {
@@ -38,6 +39,8 @@ export async function programarReintentoSiNoContesto(callSid: string, status: st
   );
   const o = orig.rows[0];
   if (!o) return false;
+  // Un flujo pausó este número (p. ej. "no le interesa"): no se programa otro intento.
+  if (await numeroPausado(o.empresa_id, o.numero)) return false;
 
   // Con seguimientos escalonados, este intento sale en el primer intervalo de la lista y al siguiente le quedan los demás.
   const lista: number[] = Array.isArray(o.intervalos_reintento) ? o.intervalos_reintento : [];

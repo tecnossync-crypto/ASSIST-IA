@@ -6,6 +6,7 @@ import {
   activarFlujoTrabajo,
   desactivarFlujoTrabajo,
   eliminarFlujoTrabajo,
+  quitarNumeroPausado,
   type DisparadorFlujo,
   type AccionFlujo,
 } from "@/lib/api";
@@ -24,6 +25,7 @@ export async function crearFlujoAction(formData: FormData): Promise<void | { err
   const urlWebhook = String(formData.get("url_webhook") ?? "").trim();
   const claveWebhook = String(formData.get("clave_webhook") ?? "").trim();
   const incluirTranscripcion = formData.get("incluir_transcripcion") === "on";
+  const diasPausa = Math.floor(Number(formData.get("dias_pausa") ?? 0));
   const variableFiltro = String(formData.get("variable_filtro") ?? "").trim();
   const valorFiltro = String(formData.get("valor_filtro") ?? "").trim();
   const cantidadEspera = Math.floor(Number(formData.get("retraso_cantidad") ?? 0));
@@ -48,7 +50,11 @@ export async function crearFlujoAction(formData: FormData): Promise<void | { err
   if (disparador === "etiqueta_agregada" && !etiquetaDisparador) return;
 
   let accionDatos: Record<string, string>;
-  if (accion === "enviar_webhook") {
+  if (accion === "detener_seguimientos") {
+    accionDatos = {};
+  } else if (accion === "pausar_numero") {
+    accionDatos = Number.isFinite(diasPausa) && diasPausa > 0 ? { dias: String(Math.min(diasPausa, 3650)) } : {};
+  } else if (accion === "enviar_webhook") {
     if (!urlWebhook) return { error: "Pon la dirección de tu sistema donde se envía el resultado." };
     accionDatos = { url: urlWebhook };
     if (claveWebhook) accionDatos.clave_api = claveWebhook;
@@ -92,4 +98,10 @@ export async function eliminarFlujoAction(id: string) {
   await eliminarFlujoTrabajo(id);
   revalidatePath("/configuracion/flujos");
   await auditar("eliminar", "flujo_trabajo", { id });
+}
+
+export async function quitarPausaAction(id: string) {
+  await quitarNumeroPausado(id);
+  revalidatePath("/configuracion/flujos");
+  await auditar("quitar_pausa", "numero_pausado", { id });
 }

@@ -127,6 +127,7 @@ export async function webhooksExternosRoutes(app: FastifyInstance) {
       const detalle: Record<string, unknown>[] = [];
       let aceptadas = 0;
       let duplicadas = 0;
+      let omitidas = 0;
       let errores = 0;
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
@@ -145,6 +146,9 @@ export async function webhooksExternosRoutes(app: FastifyInstance) {
         if (r.codigo >= 400) {
           errores++;
           detalle.push({ indice: i, numero, ok: false, error: r.cuerpo.error });
+        } else if (r.cuerpo.omitida) {
+          omitidas++;
+          detalle.push({ indice: i, numero, ok: true, omitida: true, motivo: r.cuerpo.motivo });
         } else if (r.cuerpo.duplicada) {
           duplicadas++;
           detalle.push({ indice: i, numero, ok: true, duplicada: true, motivo: r.cuerpo.motivo });
@@ -160,7 +164,7 @@ export async function webhooksExternosRoutes(app: FastifyInstance) {
           });
         }
       }
-      reply.send({ ok: errores === 0, total: items.length, aceptadas, duplicadas, errores, detalle });
+      reply.send({ ok: errores === 0, total: items.length, aceptadas, duplicadas, omitidas, errores, detalle });
     }
   );
 

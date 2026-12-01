@@ -8,6 +8,7 @@ import { resolverDepartamento } from "./departamentos.js";
 import { despacharColaIA, encolarLlamadaIA } from "./cola-salida-ia.js";
 import { mapearPropietarioCliente } from "./propietario-cliente.js";
 import { reintentosPorDefecto } from "./reintento-buzon.js";
+import { numeroPausado } from "./pausas.js";
 
 /** true / "true" / 1 / "1" / "si" -> verdadero. */
 function esVerdadero(v: unknown): boolean {
@@ -91,6 +92,20 @@ export async function procesarSolicitudLlamadaIA(args: {
   const numero = cuerpo.numero;
   if (!numero || typeof numero !== "string" || !/^\+?[\d\s()-]{7,}$/.test(numero)) {
     return falla(400, "numero es requerido y debe ser un teléfono válido (ej. +18095551234)");
+  }
+  // ── Número en pausa (un flujo decidió no volver a llamarle, p. ej. "no le interesa"): se acepta la solicitud pero no se llama.
+  const pausa = await numeroPausado(empresaId, numero);
+  if (pausa) {
+    await registrar(true);
+    return {
+      codigo: 200,
+      cuerpo: {
+        ok: true,
+        omitida: true,
+        en_pausa: true,
+        motivo: `Número en pausa${pausa.hasta ? ` hasta ${new Date(pausa.hasta).toISOString().slice(0, 10)}` : ""}${pausa.motivo ? ` (${pausa.motivo})` : ""}; no se llama.`,
+      },
+    };
   }
   if (!process.env.PUBLIC_BASE_URL) return { codigo: 500, cuerpo: { error: "PUBLIC_BASE_URL no está configurado" } };
 

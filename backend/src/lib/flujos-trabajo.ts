@@ -2,12 +2,18 @@ import { pool } from "../db/pool.js";
 import { despacharColaIA, encolarLlamadaIA } from "./cola-salida-ia.js";
 import { normalizarNumero } from "./telefono.js";
 import { enviarResultadoLlamada } from "./webhook-resultado.js";
+import { cancelarPendientesDe, pausarNumero } from "./pausas.js";
 
-export type Disparador = "llamada_completada" | "llamada_no_contesta" | "llamada_transferida";
+export type Disparador =
+  | "llamada_completada"
+  | "llamada_no_contesta"
+  | "llamada_transferida"
+  | "cliente_no_interesado"
+  | "cliente_interesado";
 
 export interface FlujoTrabajo {
   id: string;
-  accion: "agregar_etiqueta" | "crear_solicitud" | "enviar_webhook";
+  accion: "agregar_etiqueta" | "crear_solicitud" | "enviar_webhook" | "detener_seguimientos" | "pausar_numero";
   accion_datos: {
     etiqueta?: string;
     tipo?: string;
@@ -16,6 +22,8 @@ export interface FlujoTrabajo {
     url?: string;
     clave_api?: string;
     incluir_transcripcion?: boolean | string;
+    /** pausar_numero: días sin volver a llamar (vacío o 0 = sin fecha de fin). */
+    dias?: number | string;
   };
   /** Filtro opcional: el flujo solo corre si la variable que mandó el cliente vale esto. */
   disparador_datos?: { variable?: string; valor?: string };
@@ -55,6 +63,18 @@ export async function ejecutarAccionPostLlamada(
         flujo.accion_datos.descripcion ?? `Generado automáticamente por flujo de trabajo (${disparador}).`,
       ]
     );
+  } else if (flujo.accion === "detener_seguimientos") {
+    await cancelarPendientesDe(empresaId, numeroCliente);
+  } else if (flujo.accion === "pausar_numero") {
+    const dias = Number(flujo.accion_datos.dias ?? 0);
+    await pausarNumero({
+      empresaId,
+      numero: numeroCliente,
+      dias: Number.isFinite(dias) && dias > 0 ? dias : null,
+      motivo: `Regla de flujo de trabajo (${disparador})`,
+      llamadaId,
+    });
+    await cancelarPendientesDe(empresaId, numeroCliente);
   } else if (flujo.accion === "enviar_webhook") {
     await enviarResultadoLlamada(flujo.accion_datos, { llamadaId, disparador });
   }

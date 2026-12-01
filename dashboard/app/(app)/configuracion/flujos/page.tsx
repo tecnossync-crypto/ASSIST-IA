@@ -1,15 +1,17 @@
 import { Workflow, Tag, ClipboardList, PhoneCall, Send } from "lucide-react";
-import { listarFlujosTrabajo, obtenerVariablesEntrada } from "@/lib/api";
+import { listarFlujosTrabajo, listarNumerosPausados, obtenerVariablesEntrada } from "@/lib/api";
 import { ConfiguracionHeader } from "@/components/ConfiguracionHeader";
 import { FlujoTrabajoForm } from "@/components/FlujoTrabajoForm";
 import { BotonAccion } from "@/components/BotonAccion";
 import { formatFechaHora } from "@/lib/format";
-import { activarFlujoAction, desactivarFlujoAction, eliminarFlujoAction } from "./actions";
+import { activarFlujoAction, desactivarFlujoAction, eliminarFlujoAction, quitarPausaAction } from "./actions";
 
 const ETIQUETAS_DISPARADOR: Record<string, string> = {
   llamada_completada: "Llamada completada",
   llamada_transferida: "Llamada transferida",
   llamada_no_contesta: "No contesta / falla",
+  cliente_no_interesado: "El cliente dice que no le interesa",
+  cliente_interesado: "El cliente muestra interés",
   etiqueta_agregada: "Se agrega una etiqueta",
 };
 
@@ -29,10 +31,15 @@ function describirEspera(minutos: number): string {
 
 function describirAccion(f: {
   accion: string;
-  accion_datos: { etiqueta?: string; tipo?: string; url?: string; modo?: string; fecha?: string; retraso_minutos?: number | string };
+  accion_datos: { etiqueta?: string; tipo?: string; url?: string; dias?: number | string; modo?: string; fecha?: string; retraso_minutos?: number | string };
 }): string {
   const espera = Number(f.accion_datos.retraso_minutos ?? 0);
   const cuando = espera > 0 ? `esperar ${describirEspera(espera)} y luego ` : "";
+  if (f.accion === "detener_seguimientos") return `${cuando}cancelar sus llamadas y seguimientos pendientes`;
+  if (f.accion === "pausar_numero") {
+    const dias = Number(f.accion_datos.dias ?? 0);
+    return `${cuando}no volver a llamarle ${dias > 0 ? `por ${dias} día(s)` : "(sin fecha de fin)"}`;
+  }
   if (f.accion === "enviar_webhook") {
     let host = f.accion_datos.url ?? "?";
     try {
@@ -50,7 +57,11 @@ function describirAccion(f: {
 }
 
 export default async function FlujosTrabajoPage() {
-  const [flujos, variables] = await Promise.all([listarFlujosTrabajo(), obtenerVariablesEntrada().catch(() => [])]);
+  const [flujos, variables, pausados] = await Promise.all([
+    listarFlujosTrabajo(),
+    obtenerVariablesEntrada().catch(() => []),
+    listarNumerosPausados().catch(() => []),
+  ]);
 
   return (
     <div className="flex max-w-2xl flex-col gap-6">
@@ -126,6 +137,30 @@ export default async function FlujosTrabajoPage() {
           </div>
         ))}
       </section>
+
+      {pausados.length > 0 && (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-sm font-semibold text-ink-2">Números en pausa ({pausados.length})</h2>
+          {pausados.map((p) => (
+            <div key={p.id} className="flex items-center justify-between gap-3 rounded-lg border border-edge bg-surface p-4">
+              <div>
+                <p className="font-mono text-sm text-ink">{p.numero}</p>
+                <p className="text-xs text-muted">
+                  {p.hasta ? `Hasta el ${formatFechaHora(p.hasta)}` : "Sin fecha de fin"}
+                  {p.motivo ? ` · ${p.motivo}` : ""}
+                </p>
+              </div>
+              <BotonAccion
+                accion={quitarPausaAction.bind(null, p.id)}
+                mensajeExito="Pausa quitada: ya se le puede llamar."
+                mensajeConfirmar={`¿Quitar la pausa de ${p.numero}? Volverá a recibir llamadas.`}
+              >
+                Quitar pausa
+              </BotonAccion>
+            </div>
+          ))}
+        </section>
+      )}
     </div>
   );
 }
