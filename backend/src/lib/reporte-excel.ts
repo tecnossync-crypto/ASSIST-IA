@@ -633,6 +633,13 @@ export async function construirExcel(d: DatosExcel): Promise<Buffer> {
     { clave: "satisfaccion", titulo: "Satisfacción", ancho: 13 },
     { clave: "motivo", titulo: "Motivo", ancho: 34 },
     { clave: "resultado_conversacion", titulo: "Resultado de la conversación", ancho: 40 },
+    // Lo que mandó el cliente al pedir la llamada (columnas dinámicas) y lo que el bot capturó.
+    { clave: "nombre_cliente", titulo: "Nombre del cliente", ancho: 24 },
+    { clave: "referencia", titulo: "Referencia", ancho: 20 },
+    ...Object.keys(d.filas[0] ?? {})
+      .filter((k) => k.startsWith("v_"))
+      .map((k) => ({ clave: k, titulo: k.slice(2), ancho: 20 })),
+    { clave: "datos_capturados", titulo: "Datos capturados en la llamada", ancho: 40 },
   ];
   hl.columns = columnas.map((c) => ({ width: c.ancho }));
   encabezados(hl, 1, 1, columnas.map((c) => c.titulo));

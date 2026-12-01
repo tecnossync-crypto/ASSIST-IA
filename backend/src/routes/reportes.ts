@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { pool } from "../db/pool.js";
+import { obtenerVariablesEntrada } from "../lib/variables-entrada.js";
 import { urlFirmadaGrabacion } from "../lib/storage.js";
 import { construirExcel } from "../lib/reporte-excel.js";
 
@@ -92,7 +93,7 @@ function baseSQL(f: Filtros, conTipo: boolean): { sql: string; params: unknown[]
              t.satisfaccion, t.resumen_motivo, t.resumen_resultado, (t.id IS NOT NULL) AS hubo_conversacion,
              cam.id AS campana_id, cam.nombre AS campana_nombre,
              w.origen AS origen_api, w.departamento_recibido, rg.nombre AS regla_nombre, col.nombre AS cola_nombre,
-             l.origen_externo,
+             l.origen_externo, w.referencia, COALESCE(w.variables, cc.variables, '{}'::jsonb) AS variables_llamada,
              g.url_storage AS grabacion_path, g.duracion_segundos AS grabacion_segundos,
              CASE
                WHEN l.campana_contacto_id IS NOT NULL THEN 'campana'
@@ -108,7 +109,7 @@ function baseSQL(f: Filtros, conTipo: boolean): { sql: string; params: unknown[]
         FROM transcripciones tt WHERE tt.llamada_id = l.id ORDER BY tt.creado_en DESC LIMIT 1
       ) t ON true
       LEFT JOIN LATERAL (
-        SELECT ww.id, ww.origen, ww.regla_aplicada_id, ww.departamento_recibido
+        SELECT ww.id, ww.origen, ww.regla_aplicada_id, ww.departamento_recibido, ww.referencia, ww.variables
         FROM llamadas_webhook ww WHERE ww.call_sid = l.call_sid ORDER BY ww.creado_en DESC LIMIT 1
       ) w ON true
       LEFT JOIN reglas_api_llamadas rg ON rg.id = w.regla_aplicada_id
@@ -268,8 +269,12 @@ export async function calcularReporte(f: Filtros) {
 }
 
 /** Detalle llamada por llamada (hasta 50 000) para el CSV y el Excel. */
+/** Las columnas dinámicas del reporte (variables que mandó el cliente) llevan este prefijo en la clave. */
+export const PREFIJO_VARIABLE = "v_";
+
 export async function filasParaExportar(f: Filtros): Promise<Record<string, string | number>[]> {
   const { sql, params } = baseSQL(f, true);
+  const definidas = await obtenerVariablesEntrada(f.empresaId);
   const r = await pool.query(
       `${sql}
        SELECT to_char(iniciada_en AT TIME ZONE $4, 'YYYY-MM-DD HH24:MI:SS') AS fecha,
@@ -286,11 +291,36 @@ export async function filasParaExportar(f: Filtros): Promise<Record<string, stri
               COALESCE((SELECT u.nombre FROM usuarios u WHERE u.id = agente_usuario_id), '') AS asesor,
               COALESCE(satisfaccion, '') AS satisfaccion,
               COALESCE(resumen_motivo, '') AS motivo,
-              COALESCE(resumen_resultado, '') AS resultado_conversacion
+              COALESCE(resumen_resultado, '') AS resultado_conversacion,
+              btrim(COALESCE(variables_llamada->>'nombre', '') || ' ' || COALESCE(variables_llamada->>'apellido', '')) AS nombre_cliente,
+              COALESCE(referencia, '') AS referencia,
+              variables_llamada::text AS variables_json,
+              COALESCE((SELECT string_agg(d.campo || ': ' || d.valor, ' | ' ORDER BY d.creado_en) FROM datos_llamada d WHERE d.llamada_id = base.id), '') AS datos_capturados
        FROM base ORDER BY iniciada_en LIMIT 50000`,
       params
     );
-  return r.rows;
+  // Una columna por variable: primero las del panel (en su orden) y luego cualquier otra que haya llegado.
+  const claves: string[] = definidas.map((d) => d.nombre);
+  const vistas = new Set(claves);
+  const porFila = r.rows.map((fila) => {
+    let v: Record<string, unknown> = {};
+    try {
+      v = JSON.parse(String(fila.variables_json ?? "{}"));
+    } catch {}
+    for (const k of Object.keys(v)) {
+      if (!vistas.has(k) && k !== "nombre" && k !== "apellido" && vistas.size < 60) {
+        vistas.add(k);
+        claves.push(k);
+      }
+    }
+    return v;
+  });
+  return r.rows.map((fila, i) => {
+    const { variables_json: _omitida, ...resto } = fila;
+    const extra: Record<string, string> = {};
+    for (const k of claves) extra[PREFIJO_VARIABLE + k] = porFila[i][k] === undefined ? "" : String(porFila[i][k]);
+    return { ...resto, ...extra };
+  });
 }
 
 export async function reportesRoutes(app: FastifyInstance) {
@@ -436,6 +466,12 @@ export async function reportesRoutes(app: FastifyInstance) {
       ["satisfaccion", "Satisfacción"],
       ["motivo", "Motivo"],
       ["resultado_conversacion", "Resultado de la conversación"],
+      ["nombre_cliente", "Nombre del cliente"],
+      ["referencia", "Referencia"],
+      ...Object.keys(filas[0] ?? {})
+        .filter((k) => k.startsWith(PREFIJO_VARIABLE))
+        .map((k) => [k, k.slice(PREFIJO_VARIABLE.length)] as const),
+      ["datos_capturados", "Datos capturados en la llamada"],
     ] as const;
     const celda = (v: unknown) => {
       const s = String(v ?? "");
