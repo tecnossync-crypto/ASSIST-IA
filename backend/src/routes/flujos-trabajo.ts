@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { pool } from "../db/pool.js";
+import { validarUrlWebhook } from "../lib/webhook-resultado.js";
 
 /**
  * CRUD de flujos de trabajo: reglas "cuando termina una llamada así, hacer
@@ -38,6 +39,14 @@ export async function flujosTrabajoRoutes(app: FastifyInstance) {
     if (!empresaId || !nombre || !disparador || !accion) {
       reply.code(400).send({ error: "empresaId, nombre, disparador y accion son requeridos" });
       return;
+    }
+
+    if (accion === "enviar_webhook") {
+      const errorUrl = validarUrlWebhook(String(accionDatos?.url ?? ""));
+      if (errorUrl) {
+        reply.code(400).send({ error: errorUrl });
+        return;
+      }
     }
 
     const result = await pool.query<{ id: string }>(

@@ -844,13 +844,13 @@ export type DisparadorFlujo =
   | "llamada_no_contesta"
   | "llamada_transferida"
   | "etiqueta_agregada";
-export type AccionFlujo = "agregar_etiqueta" | "crear_solicitud" | "llamar_contacto";
+export type AccionFlujo = "agregar_etiqueta" | "crear_solicitud" | "llamar_contacto" | "enviar_webhook";
 
 export interface FlujoTrabajo {
   id: string;
   nombre: string;
   disparador: DisparadorFlujo;
-  disparador_datos: { etiqueta?: string };
+  disparador_datos: { etiqueta?: string; variable?: string; valor?: string };
   accion: AccionFlujo;
   accion_datos: {
     etiqueta?: string;
@@ -859,6 +859,8 @@ export interface FlujoTrabajo {
     modo?: "inmediato" | "programada";
     fecha?: string;
     retraso_minutos?: number | string;
+    url?: string;
+    incluir_transcripcion?: boolean | string;
   };
   activo: boolean;
   creado_en: string;
@@ -885,7 +887,10 @@ export async function crearFlujoTrabajo(data: {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ empresaId: EMPRESA_ID, ...data }),
   });
-  if (!res.ok) throw new Error(`Error creando flujo: HTTP ${res.status}`);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error ?? `Error creando flujo: HTTP ${res.status}`);
+  }
 }
 
 export async function activarFlujoTrabajo(id: string): Promise<void> {

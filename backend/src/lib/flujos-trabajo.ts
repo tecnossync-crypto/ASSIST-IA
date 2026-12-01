@@ -1,13 +1,24 @@
 import { pool } from "../db/pool.js";
 import { despacharColaIA, encolarLlamadaIA } from "./cola-salida-ia.js";
 import { normalizarNumero } from "./telefono.js";
+import { enviarResultadoLlamada } from "./webhook-resultado.js";
 
 export type Disparador = "llamada_completada" | "llamada_no_contesta" | "llamada_transferida";
 
 export interface FlujoTrabajo {
   id: string;
-  accion: "agregar_etiqueta" | "crear_solicitud";
-  accion_datos: { etiqueta?: string; tipo?: string; descripcion?: string; retraso_minutos?: number | string };
+  accion: "agregar_etiqueta" | "crear_solicitud" | "enviar_webhook";
+  accion_datos: {
+    etiqueta?: string;
+    tipo?: string;
+    descripcion?: string;
+    retraso_minutos?: number | string;
+    url?: string;
+    clave_api?: string;
+    incluir_transcripcion?: boolean | string;
+  };
+  /** Filtro opcional: el flujo solo corre si la variable que mandó el cliente vale esto. */
+  disparador_datos?: { variable?: string; valor?: string };
 }
 
 const MAX_RETRASO_MINUTOS = 60 * 24 * 30; // 30 días
@@ -44,7 +55,25 @@ export async function ejecutarAccionPostLlamada(
         flujo.accion_datos.descripcion ?? `Generado automáticamente por flujo de trabajo (${disparador}).`,
       ]
     );
+  } else if (flujo.accion === "enviar_webhook") {
+    await enviarResultadoLlamada(flujo.accion_datos, { llamadaId, disparador });
   }
+}
+
+/** Espera mínima para "enviar resultado": deja que termine de guardarse la grabación y el resumen de la llamada. */
+const ESPERA_MINIMA_WEBHOOK = 2;
+
+/** ¿La llamada cumple el filtro del flujo (variable = valor)? Sin filtro, siempre. Se compara sin mayúsculas ni espacios. */
+async function cumpleFiltro(flujo: FlujoTrabajo, llamadaId: string): Promise<boolean> {
+  const variable = flujo.disparador_datos?.variable?.trim();
+  if (!variable) return true;
+  const r = await pool.query<{ variables: Record<string, string> | null }>(
+    `SELECT w.variables FROM llamadas_webhook w JOIN llamadas l ON l.call_sid = w.call_sid
+     WHERE l.id = $1 ORDER BY w.creado_en DESC LIMIT 1`,
+    [llamadaId]
+  );
+  const valor = r.rows[0]?.variables?.[variable];
+  return valor !== undefined && String(valor).trim().toLowerCase() === String(flujo.disparador_datos?.valor ?? "").trim().toLowerCase();
 }
 
 /**
@@ -63,14 +92,16 @@ export async function ejecutarFlujosTrabajo(opts: {
   const { empresaId, disparador, numeroCliente, llamadaId } = opts;
 
   const flujos = await pool.query<FlujoTrabajo>(
-    `SELECT id, accion, accion_datos FROM flujos_trabajo
+    `SELECT id, accion, accion_datos, disparador_datos FROM flujos_trabajo
      WHERE empresa_id = $1 AND disparador = $2 AND activo = true`,
     [empresaId, disparador]
   );
 
   for (const flujo of flujos.rows) {
     try {
-      const espera = retrasoMinutos(flujo.accion_datos);
+      if (!(await cumpleFiltro(flujo, llamadaId))) continue;
+      const base = retrasoMinutos(flujo.accion_datos);
+      const espera = flujo.accion === "enviar_webhook" ? Math.max(base, ESPERA_MINIMA_WEBHOOK) : base;
       if (espera > 0) {
         await pool.query(
           `INSERT INTO flujos_pendientes (empresa_id, flujo_id, llamada_id, numero, disparador, ejecutar_en)

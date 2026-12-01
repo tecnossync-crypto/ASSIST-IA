@@ -1,5 +1,5 @@
-import { Workflow, Tag, ClipboardList, PhoneCall } from "lucide-react";
-import { listarFlujosTrabajo, obtenerEmpresa } from "@/lib/api";
+import { Workflow, Tag, ClipboardList, PhoneCall, Send } from "lucide-react";
+import { listarFlujosTrabajo, obtenerVariablesEntrada } from "@/lib/api";
 import { ConfiguracionHeader } from "@/components/ConfiguracionHeader";
 import { FlujoTrabajoForm } from "@/components/FlujoTrabajoForm";
 import { BotonAccion } from "@/components/BotonAccion";
@@ -13,11 +13,12 @@ const ETIQUETAS_DISPARADOR: Record<string, string> = {
   etiqueta_agregada: "Se agrega una etiqueta",
 };
 
-function describirDisparador(f: { disparador: string; disparador_datos: { etiqueta?: string } }): string {
+function describirDisparador(f: { disparador: string; disparador_datos: { etiqueta?: string; variable?: string; valor?: string } }): string {
+  const filtro = f.disparador_datos?.variable ? ` y ${f.disparador_datos.variable} = ${f.disparador_datos.valor ?? ""}` : "";
   if (f.disparador === "etiqueta_agregada") {
     return `se agrega la etiqueta "${f.disparador_datos?.etiqueta ?? "?"}"`;
   }
-  return ETIQUETAS_DISPARADOR[f.disparador] ?? f.disparador;
+  return (ETIQUETAS_DISPARADOR[f.disparador] ?? f.disparador) + filtro;
 }
 
 function describirEspera(minutos: number): string {
@@ -28,10 +29,17 @@ function describirEspera(minutos: number): string {
 
 function describirAccion(f: {
   accion: string;
-  accion_datos: { etiqueta?: string; tipo?: string; modo?: string; fecha?: string; retraso_minutos?: number | string };
+  accion_datos: { etiqueta?: string; tipo?: string; url?: string; modo?: string; fecha?: string; retraso_minutos?: number | string };
 }): string {
   const espera = Number(f.accion_datos.retraso_minutos ?? 0);
   const cuando = espera > 0 ? `esperar ${describirEspera(espera)} y luego ` : "";
+  if (f.accion === "enviar_webhook") {
+    let host = f.accion_datos.url ?? "?";
+    try {
+      host = new URL(host).host;
+    } catch {}
+    return `${cuando}enviar el resultado a ${host}`;
+  }
   if (f.accion === "agregar_etiqueta") return `${cuando}agregar etiqueta "${f.accion_datos.etiqueta}"`;
   if (f.accion === "llamar_contacto") {
     return f.accion_datos.modo === "programada"
@@ -42,14 +50,14 @@ function describirAccion(f: {
 }
 
 export default async function FlujosTrabajoPage() {
-  const [flujos, empresa] = await Promise.all([listarFlujosTrabajo(), obtenerEmpresa()]);
+  const [flujos, variables] = await Promise.all([listarFlujosTrabajo(), obtenerVariablesEntrada().catch(() => [])]);
 
   return (
     <div className="flex max-w-2xl flex-col gap-6">
       <ConfiguracionHeader
         Icon={Workflow}
         titulo="Flujos de trabajo"
-        descripcion="Reglas automáticas: cuando pasa algo (una llamada termina así, se agrega una etiqueta), la plataforma hace algo por ti."
+        descripcion="Reglas automáticas: cuando una llamada termina, la plataforma le manda el resultado a tu sistema o crea un seguimiento. Cada regla puede aplicar solo a ciertos clientes."
       />
 
       <section className="rounded-lg border border-edge bg-surface p-5">
@@ -57,7 +65,7 @@ export default async function FlujosTrabajoPage() {
           <Workflow size={16} className="text-indigo-600" />
           Nueva regla
         </div>
-        <FlujoTrabajoForm etiquetas={empresa.etiquetas_disponibles ?? []} />
+        <FlujoTrabajoForm variables={variables} />
       </section>
 
       <section className="flex flex-col gap-3">
@@ -73,7 +81,9 @@ export default async function FlujosTrabajoPage() {
             className="flex items-center justify-between gap-3 rounded-lg border border-edge bg-surface p-4"
           >
             <div className="flex items-start gap-3">
-              {f.accion === "agregar_etiqueta" ? (
+              {f.accion === "enviar_webhook" ? (
+                <Send size={16} className="mt-0.5 text-indigo-500" />
+              ) : f.accion === "agregar_etiqueta" ? (
                 <Tag size={16} className="mt-0.5 text-indigo-500" />
               ) : f.accion === "llamar_contacto" ? (
                 <PhoneCall size={16} className="mt-0.5 text-indigo-500" />

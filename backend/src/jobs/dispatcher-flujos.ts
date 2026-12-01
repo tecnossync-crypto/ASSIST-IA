@@ -1,6 +1,6 @@
 import { pool } from "../db/pool.js";
 import { despacharColaIA } from "../lib/cola-salida-ia.js";
-import { ejecutarAccionPostLlamada } from "../lib/flujos-trabajo.js";
+import { ejecutarAccionPostLlamada, type FlujoTrabajo } from "../lib/flujos-trabajo.js";
 
 // Cuántas llamadas programadas se originan por tick — mismo espíritu que el
 // despachador de campañas, para no disparar de golpe si muchas cayeron a la
@@ -31,8 +31,8 @@ export async function procesarTickFlujosPendientes(): Promise<void> {
     llamada_id: string | null;
     numero: string;
     disparador: string;
-    accion: "agregar_etiqueta" | "crear_solicitud";
-    accion_datos: { etiqueta?: string; tipo?: string; descripcion?: string };
+    accion: FlujoTrabajo["accion"];
+    accion_datos: FlujoTrabajo["accion_datos"];
     activo: boolean;
   }>(
     `UPDATE flujos_pendientes p SET estado = 'completada'
