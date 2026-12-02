@@ -1,4 +1,6 @@
-{$PUBLIC_DOMAIN} {
+# El backend (API, webhooks de Twilio/Zoho, WebSocket de voz) responde por las dos direcciones: la de siempre
+# (PUBLIC_DOMAIN, sslip.io) y la propia (API_DOMAIN). Así se puede migrar Zoho y Twilio sin cortar nada.
+{$PUBLIC_DOMAIN}, {$API_DOMAIN:api.tecnossync.com.do} {
 	# ConversationRelay conecta acá por WebSocket.
 	handle /voice-stream* {
 		reverse_proxy voice-server:3002
