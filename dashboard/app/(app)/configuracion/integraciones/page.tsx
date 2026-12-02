@@ -256,49 +256,202 @@ export default async function IntegracionesPage({
           <SeccionConfig
             Icon={Webhook}
             titulo="Enviar un lote desde el CRM"
-            descripcion="Un solo POST con hasta 500 llamadas, al MISMO endpoint de siempre. Cada una se valida por separado y la respuesta dice cuáles se aceptaron, cuáles eran duplicadas, omitidas (número en pausa) y cuáles fallaron."
+            descripcion="Un solo POST con hasta 500 llamadas, al MISMO endpoint de una llamada suelta. Cada una se valida por separado: si una falla, las demás siguen."
           >
             <Codigo>{`curl -X POST ${backendPublicUrl}/api/webhooks/llamadas \\
   -H "content-type: application/json" \\
   -H "x-api-key: TU_API_KEY" \\
   -d '{
     "origen": "zoho-crm",
-    "departamento": "Ventas",
-    "prompt": "Da seguimiento a la cotización enviada",
+    "prompt_id": "renovacion-auto",
+    "departamento": "Renovaciones",
     "no_repetir_horas": 168,
     "espaciado_segundos": 20,
+    "seguimientos": [60, 1440, 4320],
     "llamadas": [
-      { "numero": "+18095551234", "referencia": "COT-1001" },
-      { "numero": "+18095555678", "referencia": "COT-1002", "operador": "maria@tuempresa.com" }
+      {
+        "numero": "+18095551234",
+        "nombre": "María Pérez",
+        "referencia": "POL-1001",
+        "variables": { "aseguradora": "Mapfre", "vencimiento": "15 de diciembre" }
+      },
+      {
+        "numero": "+18095555678",
+        "nombre": "Juan Díaz",
+        "referencia": "POL-1002",
+        "operador": "maria@tuempresa.com",
+        "prompt_id": "renovacion-vida",
+        "variables": { "aseguradora": "Universal", "vencimiento": "2 de enero" }
+      }
     ]
   }'`}</Codigo>
+            <p className="mt-3 text-xs font-medium text-ink-2">Qué va arriba y qué va en cada llamada</p>
+            <ul className="mt-1.5 space-y-1.5 text-xs text-muted">
+              <li>
+                <span className="font-mono text-ink-2">llamadas</span> — la lista (máx. 500; también puedes mandar
+                directamente la lista como cuerpo). Cada elemento acepta los mismos campos que una llamada suelta.
+              </li>
+              <li>
+                <strong>Arriba</strong> va lo que vale para todas (<span className="font-mono">origen</span>,{" "}
+                <span className="font-mono">prompt_id</span>, <span className="font-mono">departamento</span>,{" "}
+                <span className="font-mono">no_repetir_horas</span>, <span className="font-mono">seguimientos</span>…). Cada
+                llamada puede sobrescribirlo con lo suyo (arriba el prompt de renovación de auto, y la segunda usa el de
+                vida).
+              </li>
+              <li>
+                <strong>En cada llamada</strong> va lo propio de ese cliente: <span className="font-mono">numero</span>,{" "}
+                <span className="font-mono">nombre</span>, <span className="font-mono">referencia</span> (el id del registro
+                en tu CRM) y sus <span className="font-mono">variables</span>.
+              </li>
+              <li>
+                <span className="font-mono text-ink-2">referencia</span> evita llamar dos veces por lo mismo: si ya hay una
+                llamada con esa referencia dentro de <span className="font-mono">no_repetir_horas</span> (por defecto 24;
+                168 para seguimiento semanal), responde <span className="font-mono">duplicada: true</span>.
+              </li>
+              <li>
+                <span className="font-mono text-ink-2">espaciado_segundos</span> — la llamada número N sale N × espaciado
+                segundos después (0–3600), para repartir un lote grande. Siempre se respeta el horario permitido y el tope
+                de llamadas simultáneas.
+              </li>
+              <li>
+                <span className="font-mono text-ink-2">seguimientos</span> — minutos hasta cada nuevo intento si el cliente no
+                contesta o cae en buzón (ej. <span className="font-mono">[60, 1440, 4320]</span> = a la hora, al día siguiente
+                y a los 3 días). Para cortar el seguimiento cuando dice que no le interesa, crea el flujo en Configuración →
+                Flujos de trabajo.
+              </li>
+              <li>
+                Para fecha y hora de salida usa <span className="font-mono">fecha_programada</span> (ISO con zona) o{" "}
+                <span className="font-mono">retraso_minutos</span>, arriba o en cada llamada.
+              </li>
+            </ul>
+
+            <p className="mt-4 text-xs font-medium text-ink-2">Qué responde</p>
+            <Codigo>{`{
+  "ok": false,
+  "total": 3,
+  "aceptadas": 1,
+  "duplicadas": 1,
+  "omitidas": 0,
+  "errores": 1,
+  "detalle": [
+    { "indice": 0, "numero": "+18095551234", "ok": true, "estado": "en_cola", "prompt_id": "renovacion-auto" },
+    { "indice": 1, "numero": "+18095555678", "ok": true, "duplicada": true, "motivo": "Ya hay una llamada para la referencia ..." },
+    { "indice": 2, "numero": "+1809", "ok": false, "error": "numero es requerido y debe ser un teléfono válido" }
+  ]
+}`}</Codigo>
+            <p className="mt-2 text-xs text-muted">
+              <span className="font-mono">ok</span> es <span className="font-mono">false</span> si alguna llamada falló, pero las
+              demás igual quedaron en cola. El código HTTP es 200 mientras el lote se haya podido leer; revisa{" "}
+              <span className="font-mono">detalle</span> para ver cuáles fallaron.
+            </p>
+          </SeccionConfig>
+
+          <SeccionConfig
+            Icon={Bot}
+            titulo="Qué prompt usa cada llamada (prompt_id)"
+            descripcion="Crea tus prompts en Configuración → Prompts de llamadas; cada uno tiene un identificador que tu sistema manda para elegirlo."
+          >
+            <ul className="space-y-1.5 text-xs text-muted">
+              <li>
+                <span className="font-mono text-ink-2">prompt_id</span> — el identificador exacto del prompt (no distingue
+                mayúsculas), por ejemplo <span className="font-mono">renovacion-auto</span>. Lo copias con un clic desde la
+                lista de prompts.
+              </li>
+              <li>
+                <strong>Orden de prioridad:</strong> 1) <span className="font-mono">prompt_id</span>, 2) la regla de API que
+                coincida, 3) un <span className="font-mono">prompt</span> en texto, 4) el prompt general de Inteligencia
+                Artificial.
+              </li>
+              <li>
+                Las <span className="font-mono">variables</span> que mandes se reemplazan dentro del prompt:{" "}
+                <span className="font-mono">{"{{aseguradora}}"}</span>, <span className="font-mono">{"{{vencimiento}}"}</span>,{" "}
+                <span className="font-mono">{"{{nombre}}"}</span>… Decláralas en Configuración → Variables de llamada para
+                marcarlas obligatorias y validar su formato.
+              </li>
+            </ul>
+            <p className="mt-3 text-xs font-medium text-ink-2">Errores que puedes evitar</p>
+            <ul className="mt-1.5 space-y-1.5 text-xs text-muted">
+              <li>
+                <span className="font-mono text-ink-2">prompt_id &quot;x&quot; no existe o está desactivado</span> — revisa el
+                identificador (sin espacios) y que el prompt esté activo.
+              </li>
+              <li>
+                <span className="font-mono text-ink-2">faltan variables obligatorias: …</span> — tu sistema no mandó una
+                variable marcada como obligatoria; mándala (aunque sea vacía no cuenta: debe traer valor).
+              </li>
+              <li>
+                <span className="font-mono text-ink-2">formato inválido: … (se espera número / fecha)</span> — una variable
+                de tipo número o fecha trae otro formato (fecha como <span className="font-mono">2026-12-31</span>).
+              </li>
+              <li>
+                <span className="font-mono text-ink-2">numero es requerido y debe ser un teléfono válido</span> — con código
+                de país, ej. <span className="font-mono">+18095551234</span>.
+              </li>
+              <li>
+                <span className="font-mono text-ink-2">omitida: true</span> — no es error: el número está en pausa (le dijo
+                que no le interesa a un flujo). No se llama.
+              </li>
+              <li>
+                <span className="font-mono text-ink-2">Máximo 500 llamadas por solicitud</span> — divide el lote.
+              </li>
+            </ul>
+          </SeccionConfig>
+
+          <SeccionConfig
+            Icon={UserCog}
+            titulo="A quién se redirige y a quién se notifica"
+            descripcion="Qué pasa cuando la llamada necesita una persona, y cómo se entera tu sistema del resultado."
+          >
+            <p className="text-xs font-medium text-ink-2">A quién se redirige (transferencia a una persona)</p>
+            <ul className="mt-1.5 space-y-1.5 text-xs text-muted">
+              <li>
+                <span className="font-mono text-ink-2">departamento</span> — el nombre del departamento de Configuración →
+                Enrutamiento: la llamada se transfiere al equipo de ese departamento, según su forma de reparto.
+              </li>
+              <li>
+                <span className="font-mono text-ink-2">operador</span> — quién la disparó (id externo, email o nombre). Si el
+                reparto del departamento es &quot;al operador que originó la llamada&quot;, le suena a él.
+              </li>
+              <li>
+                <span className="font-mono text-ink-2">propietario</span> (o <span className="font-mono">owner_email</span>) —
+                el dueño del cliente en tu CRM: si coincide con un asesor, la transferencia le suena a él.
+              </li>
+            </ul>
+
+            <p className="mt-4 text-xs font-medium text-ink-2">A quién se notifica (tu sistema)</p>
+            <p className="mt-1 text-xs text-muted">
+              En Configuración → Flujos de trabajo crea una regla &quot;Enviar el resultado a mi sistema (CRM)&quot; con la
+              dirección https de tu sistema. Puede ser por cada resultado (completada, transferida, no contesta) o cuando el
+              cliente dice que no le interesa, y filtrada por una variable (por ejemplo solo{" "}
+              <span className="font-mono">aseguradora = Mapfre</span>). Unos 2 minutos después de colgar, la plataforma te
+              manda un POST así:
+            </p>
+            <div className="mt-2">
+              <Codigo>{`{
+  "evento": "llamada_finalizada",
+  "resultado": "llamada_completada",
+  "interes": "no_interesado",
+  "llamada_id": "…",
+  "numero": "+18095551234",
+  "duracion_segundos": 84,
+  "referencia": "POL-1001",
+  "intento": 1,
+  "variables": { "aseguradora": "Mapfre", "vencimiento": "15 de diciembre" },
+  "datos_capturados": { "mejor_horario": "tarde" },
+  "resumen": { "motivo": "…", "solicitud": "…", "resultado": "…", "accion_pendiente": "…" },
+  "grabacion_url": "https://…",
+  "grabacion_url_vigencia_dias": 7
+}`}</Codigo>
+            </div>
             <ul className="mt-3 space-y-1.5 text-xs text-muted">
               <li>
-                Un solo endpoint: <span className="font-mono">/api/webhooks/llamadas</span> recibe una llamada suelta
-                (<span className="font-mono">{"{ numero, … }"}</span>) o un lote (<span className="font-mono">{"{ llamadas: [ … ] }"}</span> o
-                directamente una lista). <span className="font-mono">/api/webhooks/llamadas/lote</span> sigue funcionando igual.
+                Usa <span className="font-mono">referencia</span> para encontrar el registro en tu CRM: la plataforma no guarda
+                clientes. Si tu sistema no responde 2xx, se reintenta 3 veces.
               </li>
               <li>
-                <span className="font-mono text-ink-2">llamadas</span> — la lista (máx. 500). Cada elemento acepta los
-                mismos campos que el POST individual; los de arriba (origen, prompt, departamento, operador) son valores
-                por defecto que el elemento puede sobrescribir.
-              </li>
-              <li>
-                <span className="font-mono text-ink-2">referencia</span> — el id del registro en tu CRM (ej. la
-                cotización). Evita llamar dos veces por lo mismo: si ya hay una llamada con esa referencia dentro de la
-                ventana, responde <span className="font-mono">duplicada: true</span> y no llama de nuevo.
-              </li>
-              <li>
-                <span className="font-mono text-ink-2">no_repetir_horas</span> — la ventana anti-duplicados (por
-                defecto 24). Para seguimiento semanal usa 168; para diario, 24.
-              </li>
-              <li>
-                <span className="font-mono text-ink-2">espaciado_segundos</span> — separa las salidas: la llamada
-                número N sale N × espaciado segundos después (0–3600). Útil para repartir un lote grande.
-              </li>
-              <li>
-                Para seguimientos recurrentes (cada semana, cada día), programa el envío desde el CRM (un workflow o
-                función programada de Zoho) y manda el lote cuando toque; la plataforma se encarga del ritmo.
+                Para dejar de insistir con quien no le interesa: flujo &quot;El cliente dice que NO le interesa&quot; → &quot;No
+                volver a llamarle&quot; (con días). Las solicitudes a ese número devuelven{" "}
+                <span className="font-mono">omitida: true</span> mientras dure la pausa.
               </li>
             </ul>
           </SeccionConfig>
