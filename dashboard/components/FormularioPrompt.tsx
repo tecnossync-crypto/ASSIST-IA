@@ -49,7 +49,7 @@ export function FormularioPrompt({ prompt, variables }: { prompt?: PromptLlamada
           name="contenido"
           required
           rows={10}
-          maxLength={8000}
+          maxLength={30000}
           defaultValue={prompt?.contenido}
           placeholder={"Eres un asistente de Seguros VRA. Llamas a {{nombre}} para recordarle la renovación de su póliza de {{aseguradora}}…"}
           className={`${campo} font-mono text-xs leading-relaxed`}

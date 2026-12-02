@@ -157,7 +157,7 @@ export async function procesarSolicitudLlamadaIA(args: {
   // ── Regla de API: si alguna coincide, su guion manda sobre el "prompt" crudo que mandó la plataforma externa.
   const reglaAplicada = await evaluarReglaApiLlamadas(empresaId, cuerpo);
   const prompt = cuerpo.prompt;
-  const promptCliente = typeof prompt === "string" && prompt.trim() ? prompt.trim().slice(0, 8000) : undefined;
+  const promptCliente = typeof prompt === "string" && prompt.trim() ? prompt.trim().slice(0, 30000) : undefined;
   // `prompt_id`: el prompt de la biblioteca (Configuración → Prompts de llamadas) que el sistema externo eligió para ESTA
   // llamada. Manda sobre la regla de API y sobre un `prompt` en texto.
   const promptIdPedido = primerTexto(cuerpo, ["prompt_id", "promptId"], 80);

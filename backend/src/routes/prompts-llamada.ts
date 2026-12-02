@@ -20,7 +20,7 @@ function validar(b: CuerpoPrompt, creando: boolean): string | null {
   if (creando && !CODIGO_VALIDO.test(b.codigo ?? "")) return "El identificador debe tener 2 a 60 caracteres: letras, números, guion o guion bajo (sin espacios).";
   if (!b.nombre?.trim()) return "El nombre es requerido.";
   if (!b.contenido?.trim()) return "El contenido del prompt es requerido.";
-  if (b.contenido.length > 8000) return "El prompt no puede pasar de 8000 caracteres.";
+  if (b.contenido.length > 30000) return "El prompt no puede pasar de 30000 caracteres.";
   return null;
 }
 
