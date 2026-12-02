@@ -256,9 +256,9 @@ export default async function IntegracionesPage({
           <SeccionConfig
             Icon={Webhook}
             titulo="Enviar un lote desde el CRM"
-            descripcion="Un solo POST con hasta 500 llamadas. Cada una se valida por separado y la respuesta dice cuáles se aceptaron, cuáles eran duplicadas y cuáles fallaron."
+            descripcion="Un solo POST con hasta 500 llamadas, al MISMO endpoint de siempre. Cada una se valida por separado y la respuesta dice cuáles se aceptaron, cuáles eran duplicadas, omitidas (número en pausa) y cuáles fallaron."
           >
-            <Codigo>{`curl -X POST ${backendPublicUrl}/api/webhooks/llamadas/lote \\
+            <Codigo>{`curl -X POST ${backendPublicUrl}/api/webhooks/llamadas \\
   -H "content-type: application/json" \\
   -H "x-api-key: TU_API_KEY" \\
   -d '{
@@ -273,6 +273,11 @@ export default async function IntegracionesPage({
     ]
   }'`}</Codigo>
             <ul className="mt-3 space-y-1.5 text-xs text-muted">
+              <li>
+                Un solo endpoint: <span className="font-mono">/api/webhooks/llamadas</span> recibe una llamada suelta
+                (<span className="font-mono">{"{ numero, … }"}</span>) o un lote (<span className="font-mono">{"{ llamadas: [ … ] }"}</span> o
+                directamente una lista). <span className="font-mono">/api/webhooks/llamadas/lote</span> sigue funcionando igual.
+              </li>
               <li>
                 <span className="font-mono text-ink-2">llamadas</span> — la lista (máx. 500). Cada elemento acepta los
                 mismos campos que el POST individual; los de arriba (origen, prompt, departamento, operador) son valores

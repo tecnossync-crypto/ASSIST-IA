@@ -83,88 +83,109 @@ export async function webhooksExternosRoutes(app: FastifyInstance) {
     return { empresaId: empresa.id, esPrueba };
   }
 
-  app.post<{ Body: Record<string, unknown>; Headers: { "x-api-key"?: string; "x-prueba-interna"?: string } }>(
+  /**
+   * Envío masivo: muchas llamadas en UNA solicitud (ej. el seguimiento semanal de las cotizaciones enviadas). Cada
+   * elemento de "llamadas" acepta los mismos campos que la solicitud suelta; lo que se ponga arriba (origen, prompt,
+   * prompt_id, departamento, operador, no_repetir_horas, variables…) vale para todos salvo que el elemento traiga el
+   * suyo. Las llamadas entran a la cola y salen a ritmo controlado (tope de simultáneas, horario permitido);
+   * `espaciado_segundos` reparte las salidas en el tiempo (ej. 30 = una cada 30 s). Máximo 500 por solicitud.
+   */
+  async function procesarLote(
+    auth: { empresaId: string; esPrueba: boolean },
+    cuerpo: Record<string, unknown>
+  ): Promise<{ codigo: number; cuerpo: Record<string, unknown> }> {
+    const items = cuerpo.llamadas;
+    if (!Array.isArray(items) || items.length === 0) {
+      return { codigo: 400, cuerpo: { error: 'El cuerpo debe traer "llamadas": una lista con al menos una llamada (cada una con su "numero").' } };
+    }
+    if (items.length > 500) {
+      return { codigo: 400, cuerpo: { error: `Máximo 500 llamadas por solicitud (mandaste ${items.length}). Divídelas en varios lotes.` } };
+    }
+
+    const { llamadas: _lista, espaciado_segundos: espaciadoRaw, ...porDefecto } = cuerpo;
+    const espaciado = Math.max(0, Math.min(Number(espaciadoRaw) || 0, 3600));
+    const inicio = Date.now();
+
+    const detalle: Record<string, unknown>[] = [];
+    let aceptadas = 0;
+    let duplicadas = 0;
+    let omitidas = 0;
+    let errores = 0;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (typeof item !== "object" || item === null || Array.isArray(item)) {
+        errores++;
+        detalle.push({ indice: i, ok: false, error: "Cada llamada debe ser un objeto con su numero" });
+        continue;
+      }
+      const r = await procesarSolicitudLlamadaIA({
+        empresaId: auth.empresaId,
+        cuerpo: { ...porDefecto, ...(item as Record<string, unknown>) },
+        esPrueba: auth.esPrueba,
+        noAntesDe: espaciado > 0 ? new Date(inicio + i * espaciado * 1000) : null,
+      });
+      const numero = (item as Record<string, unknown>).numero;
+      if (r.codigo >= 400) {
+        errores++;
+        detalle.push({ indice: i, numero, ok: false, error: r.cuerpo.error });
+      } else if (r.cuerpo.omitida) {
+        omitidas++;
+        detalle.push({ indice: i, numero, ok: true, omitida: true, motivo: r.cuerpo.motivo });
+      } else if (r.cuerpo.duplicada) {
+        duplicadas++;
+        detalle.push({ indice: i, numero, ok: true, duplicada: true, motivo: r.cuerpo.motivo });
+      } else {
+        aceptadas++;
+        detalle.push({
+          indice: i,
+          numero,
+          ok: true,
+          ...(r.cuerpo.callSid ? { estado: "llamando", callSid: r.cuerpo.callSid } : r.cuerpo.programada ? { estado: "programada" } : { estado: "en_cola", posicion_en_cola: r.cuerpo.posicion_en_cola }),
+          ...(r.cuerpo.regla_aplicada ? { regla_aplicada: r.cuerpo.regla_aplicada } : {}),
+          ...(r.cuerpo.prompt_id ? { prompt_id: r.cuerpo.prompt_id } : {}),
+          ...(r.cuerpo.aviso && !r.cuerpo.en_cola ? { aviso: r.cuerpo.aviso } : {}),
+        });
+      }
+    }
+    return { codigo: 200, cuerpo: { ok: errores === 0, total: items.length, aceptadas, duplicadas, omitidas, errores, detalle } };
+  }
+
+  // UN solo endpoint para todo: una llamada ({ numero, … }) o un lote ({ llamadas: [ … ] } o directamente una lista).
+  app.post<{ Body: Record<string, unknown> | Record<string, unknown>[]; Headers: { "x-api-key"?: string; "x-prueba-interna"?: string } }>(
     "/api/webhooks/llamadas",
-    { config: { rateLimit: { max: LIMITE_POR_MINUTO, timeWindow: "1 minute" } } },
+    { bodyLimit: 5 * 1024 * 1024, config: { rateLimit: { max: LIMITE_POR_MINUTO, timeWindow: "1 minute" } } },
     async (req, reply) => {
       const auth = await autenticar(req, reply, "llamadas");
       if (!auth) return;
+      const cuerpo = req.body ?? {};
+      if (Array.isArray(cuerpo)) {
+        const r = await procesarLote(auth, { llamadas: cuerpo });
+        reply.code(r.codigo).send(r.cuerpo);
+        return;
+      }
+      if (Array.isArray((cuerpo as Record<string, unknown>).llamadas)) {
+        const r = await procesarLote(auth, cuerpo as Record<string, unknown>);
+        reply.code(r.codigo).send(r.cuerpo);
+        return;
+      }
       const r = await procesarSolicitudLlamadaIA({
         empresaId: auth.empresaId,
-        cuerpo: (req.body ?? {}) as Record<string, unknown>,
+        cuerpo: cuerpo as Record<string, unknown>,
         esPrueba: auth.esPrueba,
       });
       reply.code(r.codigo).send(r.cuerpo);
     }
   );
 
-  // Envío masivo: muchas llamadas en UNA solicitud (ej. el seguimiento semanal de las cotizaciones enviadas). Cada
-  // elemento de "llamadas" acepta los mismos campos que la solicitud suelta; lo que se ponga arriba (origen, prompt,
-  // departamento, operador, no_repetir_horas) vale para todos salvo que el elemento traiga el suyo. Las llamadas
-  // entran a la cola y salen a ritmo controlado (tope de simultáneas, horario permitido); `espaciado_segundos`
-  // reparte las salidas en el tiempo (ej. 30 = una cada 30 s). Máximo 500 por solicitud.
+  // Se conserva por compatibilidad: hace lo mismo que mandar { llamadas: [...] } a /api/webhooks/llamadas.
   app.post<{ Body: Record<string, unknown>; Headers: { "x-api-key"?: string; "x-prueba-interna"?: string } }>(
     "/api/webhooks/llamadas/lote",
     { bodyLimit: 5 * 1024 * 1024, config: { rateLimit: { max: 12, timeWindow: "1 minute" } } },
     async (req, reply) => {
       const auth = await autenticar(req, reply, "llamadas");
       if (!auth) return;
-      const cuerpo = (req.body ?? {}) as Record<string, unknown>;
-      const items = cuerpo.llamadas;
-      if (!Array.isArray(items) || items.length === 0) {
-        reply.code(400).send({ error: 'El cuerpo debe traer "llamadas": una lista con al menos una llamada (cada una con su "numero").' });
-        return;
-      }
-      if (items.length > 500) {
-        reply.code(400).send({ error: `Máximo 500 llamadas por solicitud (mandaste ${items.length}). Divídelas en varios lotes.` });
-        return;
-      }
-
-      const { llamadas: _lista, espaciado_segundos: espaciadoRaw, ...porDefecto } = cuerpo;
-      const espaciado = Math.max(0, Math.min(Number(espaciadoRaw) || 0, 3600));
-      const inicio = Date.now();
-
-      const detalle: Record<string, unknown>[] = [];
-      let aceptadas = 0;
-      let duplicadas = 0;
-      let omitidas = 0;
-      let errores = 0;
-      for (let i = 0; i < items.length; i++) {
-        const item = items[i];
-        if (typeof item !== "object" || item === null || Array.isArray(item)) {
-          errores++;
-          detalle.push({ indice: i, ok: false, error: "Cada llamada debe ser un objeto con su numero" });
-          continue;
-        }
-        const r = await procesarSolicitudLlamadaIA({
-          empresaId: auth.empresaId,
-          cuerpo: { ...porDefecto, ...(item as Record<string, unknown>) },
-          esPrueba: auth.esPrueba,
-          noAntesDe: espaciado > 0 ? new Date(inicio + i * espaciado * 1000) : null,
-        });
-        const numero = (item as Record<string, unknown>).numero;
-        if (r.codigo >= 400) {
-          errores++;
-          detalle.push({ indice: i, numero, ok: false, error: r.cuerpo.error });
-        } else if (r.cuerpo.omitida) {
-          omitidas++;
-          detalle.push({ indice: i, numero, ok: true, omitida: true, motivo: r.cuerpo.motivo });
-        } else if (r.cuerpo.duplicada) {
-          duplicadas++;
-          detalle.push({ indice: i, numero, ok: true, duplicada: true, motivo: r.cuerpo.motivo });
-        } else {
-          aceptadas++;
-          detalle.push({
-            indice: i,
-            numero,
-            ok: true,
-            ...(r.cuerpo.callSid ? { estado: "llamando", callSid: r.cuerpo.callSid } : r.cuerpo.programada ? { estado: "programada" } : { estado: "en_cola", posicion_en_cola: r.cuerpo.posicion_en_cola }),
-            ...(r.cuerpo.regla_aplicada ? { regla_aplicada: r.cuerpo.regla_aplicada } : {}),
-            ...(r.cuerpo.aviso && !r.cuerpo.en_cola ? { aviso: r.cuerpo.aviso } : {}),
-          });
-        }
-      }
-      reply.send({ ok: errores === 0, total: items.length, aceptadas, duplicadas, omitidas, errores, detalle });
+      const r = await procesarLote(auth, (req.body ?? {}) as Record<string, unknown>);
+      reply.code(r.codigo).send(r.cuerpo);
     }
   );
 
