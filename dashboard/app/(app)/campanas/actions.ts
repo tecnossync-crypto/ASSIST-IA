@@ -12,6 +12,7 @@ export async function crearCampanaAction(formData: FormData) {
   const horasEntreReintentos = parseFloat(String(formData.get("horas_entre_reintentos") ?? "4")) || 1;
   const promptOverride = String(formData.get("prompt_override") ?? "").trim();
   const etiqueta = String(formData.get("etiqueta") ?? "").trim();
+  const promptId = String(formData.get("prompt_id") ?? "").trim();
 
   // ¿Cuándo empieza? a mano | de inmediato | dentro de un tiempo | fecha exacta.
   const modoInicio = String(formData.get("inicio_modo") ?? "manual");
@@ -42,6 +43,7 @@ export async function crearCampanaAction(formData: FormData) {
       guionOverride: promptOverride ? { prompt_personalizado: promptOverride } : null,
       programadaPara,
       etiqueta: etiqueta || null,
+      promptId: promptId || null,
     }));
     // "De inmediato": se inicia al crearla (el despachador respeta horario y tope de simultáneas).
     if (modoInicio === "ahora") await iniciarCampana(campanaId);

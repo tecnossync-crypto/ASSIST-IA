@@ -4,6 +4,7 @@ import { clienteTwilioEmpresa, resolverDestinoSaliente } from "../lib/twilio-emp
 import { registrarFallbackCentral } from "../lib/fallback-central.js";
 import { normalizarNumero } from "../lib/telefono.js";
 import { numeroPausado } from "../lib/pausas.js";
+import { resolverPromptPorId } from "../lib/prompts-llamada.js";
 import { obtenerVariablesEntrada, sanearMapaVariables, validarVariables } from "../lib/variables-entrada.js";
 
 /**
@@ -51,10 +52,22 @@ export async function campanasRoutes(app: FastifyInstance) {
       guionOverride?: Record<string, unknown> | null;
       programadaPara?: string | null;
       etiqueta?: string | null;
+      /** Identificador de un prompt de la biblioteca; reemplaza el guion de la campaña. */
+      promptId?: string | null;
     };
   }>("/api/campanas", async (req, reply) => {
-    const { empresaId, nombre, contactos, reintentosMax, horasEntreReintentos, guionOverride, programadaPara, etiqueta } =
+    const { empresaId, nombre, contactos, reintentosMax, horasEntreReintentos, guionOverride: guionManual, programadaPara, etiqueta, promptId } =
       req.body;
+
+    let guionOverride = guionManual;
+    if (promptId) {
+      const p = await resolverPromptPorId(empresaId, promptId);
+      if (!p) {
+        reply.code(400).send({ error: `El prompt "${promptId}" no existe o está desactivado.` });
+        return;
+      }
+      guionOverride = { prompt_personalizado: p.contenido };
+    }
 
     if (!empresaId || !nombre || !contactos?.length) {
       reply.code(400).send({ error: "empresaId, nombre y al menos un contacto son requeridos" });

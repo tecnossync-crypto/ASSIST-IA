@@ -439,6 +439,7 @@ export async function crearCampana(data: {
   guionOverride?: GuionAgente | null;
   programadaPara?: string | null;
   etiqueta?: string | null;
+  promptId?: string | null;
 }): Promise<{ campanaId: string }> {
   const res = await fetch(new URL("/api/campanas", BACKEND_URL), {
     method: "POST",
@@ -1880,4 +1881,53 @@ export async function guardarVariablesEntrada(variables: VariableEntrada[]): Pro
     body: JSON.stringify({ empresaId: EMPRESA_ID, variables }),
   });
   if (!res.ok) throw new Error(`Error guardando las variables: HTTP ${res.status}`);
+}
+
+export interface PromptLlamada {
+  id: string;
+  codigo: string;
+  nombre: string;
+  descripcion: string | null;
+  contenido: string;
+  usar_prompt_generico: boolean;
+  activo: boolean;
+  creado_en: string;
+  actualizado_en: string;
+  usos_30d: number;
+}
+
+export async function listarPromptsLlamada(): Promise<PromptLlamada[]> {
+  const url = new URL("/api/prompts-llamada", BACKEND_URL);
+  url.searchParams.set("empresaId", EMPRESA_ID);
+  const res = await fetch(url, { cache: "no-store" });
+  if (!res.ok) throw new Error(`Error listando prompts: HTTP ${res.status}`);
+  return ((await res.json()) as { prompts: PromptLlamada[] }).prompts;
+}
+
+export async function guardarPromptLlamada(data: {
+  id?: string;
+  codigo?: string;
+  nombre: string;
+  descripcion: string;
+  contenido: string;
+  usar_prompt_generico: boolean;
+  activo: boolean;
+}): Promise<void> {
+  const { id, ...resto } = data;
+  const res = await fetch(new URL(id ? `/api/prompts-llamada/${id}` : "/api/prompts-llamada", BACKEND_URL), {
+    method: id ? "PUT" : "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ empresaId: EMPRESA_ID, ...resto }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error ?? `Error guardando el prompt: HTTP ${res.status}`);
+  }
+}
+
+export async function eliminarPromptLlamada(id: string): Promise<void> {
+  const url = new URL(`/api/prompts-llamada/${id}`, BACKEND_URL);
+  url.searchParams.set("empresaId", EMPRESA_ID);
+  const res = await fetch(url, { method: "DELETE" });
+  if (!res.ok) throw new Error(`Error eliminando el prompt: HTTP ${res.status}`);
 }

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ChevronDown, Megaphone, Pause, Play, Plus, Rocket } from "lucide-react";
-import { listarCampanas, obtenerVariablesEntrada } from "@/lib/api";
+import { listarCampanas, listarPromptsLlamada, obtenerVariablesEntrada } from "@/lib/api";
 import { formatFechaHora } from "@/lib/format";
 import { crearCampanaAction, iniciarCampanaAction, pausarCampanaAction } from "./actions";
 import { CampanaContactosInput } from "@/components/CampanaContactosInput";
@@ -14,7 +14,11 @@ const ETIQUETA = "text-sm font-medium text-ink-2";
 
 export default async function CampanasPage({ searchParams }: { searchParams: Promise<{ error?: string; etiqueta?: string }> }) {
   const { error, etiqueta: filtroEtiqueta } = await searchParams;
-  const [todas, variables] = await Promise.all([listarCampanas(), obtenerVariablesEntrada().catch(() => [])]);
+  const [todas, variables, prompts] = await Promise.all([
+    listarCampanas(),
+    obtenerVariablesEntrada().catch(() => []),
+    listarPromptsLlamada().catch(() => []),
+  ]);
   const etiquetas = [...new Set(todas.map((c) => c.etiqueta).filter((e): e is string => Boolean(e)))].sort();
   const campanas = filtroEtiqueta ? todas.filter((c) => c.etiqueta === filtroEtiqueta) : todas;
 
@@ -108,6 +112,25 @@ export default async function CampanasPage({ searchParams }: { searchParams: Pro
           </div>
 
           <CampanaCuandoEmpieza />
+
+          {prompts.some((p) => p.activo) && (
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="prompt_id" className={ETIQUETA}>
+                Prompt de la biblioteca <span className="font-normal text-muted">(opcional)</span>
+              </label>
+              <select id="prompt_id" name="prompt_id" defaultValue="" className={CAMPO}>
+                <option value="">Usar el prompt general (o el guion de abajo)</option>
+                {prompts
+                  .filter((p) => p.activo)
+                  .map((p) => (
+                    <option key={p.id} value={p.codigo}>
+                      {p.nombre} — {p.codigo}
+                    </option>
+                  ))}
+              </select>
+              <p className="text-xs text-muted">Si eliges uno, reemplaza el guion específico de abajo.</p>
+            </div>
+          )}
 
           <div className="flex flex-col gap-1.5">
             <label htmlFor="prompt_override" className={ETIQUETA}>

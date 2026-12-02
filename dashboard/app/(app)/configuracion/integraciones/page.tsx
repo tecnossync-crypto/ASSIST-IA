@@ -162,6 +162,13 @@ export default async function IntegracionesPage({
                 (ver abajo) y decláralos en Configuración → Variables de llamada para marcarlos obligatorios.
               </li>
               <li>
+                <span className="font-mono text-ink-2">prompt_id</span> — opcional. El identificador de un prompt de la biblioteca
+                (Configuración → Prompts de llamadas) para usar en ESTA llamada. Manda sobre las reglas de API y sobre un{" "}
+                <span className="font-mono">prompt</span> en texto; si no existe o está desactivado, la solicitud se rechaza (400). En el
+                lote puede ir arriba (para todos) o en cada llamada. La respuesta trae <span className="font-mono">prompt_id</span> y{" "}
+                <span className="font-mono">prompt_nombre</span>.
+              </li>
+              <li>
                 <span className="font-mono text-ink-2">variables</span> — opcional. Datos de ESTA llamada, p. ej.{" "}
                 <span className="font-mono">{`{"aseguradora":"Mapfre","ramo":"Auto","vencimiento":"15 de diciembre"}`}</span>
                 . Escríbelos en el prompt como <span className="font-mono">{"{{aseguradora}}"}</span>,{" "}

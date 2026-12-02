@@ -9,6 +9,7 @@ import { despacharColaIA, encolarLlamadaIA } from "./cola-salida-ia.js";
 import { mapearPropietarioCliente } from "./propietario-cliente.js";
 import { reintentosPorDefecto } from "./reintento-buzon.js";
 import { numeroPausado } from "./pausas.js";
+import { resolverPromptPorId } from "./prompts-llamada.js";
 
 /** true / "true" / 1 / "1" / "si" -> verdadero. */
 function esVerdadero(v: unknown): boolean {
@@ -157,7 +158,16 @@ export async function procesarSolicitudLlamadaIA(args: {
   const reglaAplicada = await evaluarReglaApiLlamadas(empresaId, cuerpo);
   const prompt = cuerpo.prompt;
   const promptCliente = typeof prompt === "string" && prompt.trim() ? prompt.trim().slice(0, 8000) : undefined;
-  const promptFinal = reglaAplicada?.promptPersonalizado ?? promptCliente;
+  // `prompt_id`: el prompt de la biblioteca (Configuración → Prompts de llamadas) que el sistema externo eligió para ESTA
+  // llamada. Manda sobre la regla de API y sobre un `prompt` en texto.
+  const promptIdPedido = primerTexto(cuerpo, ["prompt_id", "promptId"], 80);
+  const promptBiblioteca = promptIdPedido ? await resolverPromptPorId(empresaId, promptIdPedido) : null;
+  if (promptIdPedido && !promptBiblioteca) {
+    return falla(400, `prompt_id "${promptIdPedido}" no existe o está desactivado. Revisa los identificadores en Configuración → Prompts de llamadas.`, {
+      prompt_id: promptIdPedido,
+    });
+  }
+  const promptFinal = promptBiblioteca?.contenido ?? reglaAplicada?.promptPersonalizado ?? promptCliente;
 
   // Si la solicitud no trae hora, la regla puede traer la suya (fecha fija, espera o "todos los días a las HH:MM").
   if (!programadaPara && reglaAplicada) {
@@ -264,8 +274,8 @@ export async function procesarSolicitudLlamadaIA(args: {
     `INSERT INTO llamadas_webhook (empresa_id, numero, prompt, origen, regla_aplicada_id, programada_para,
                                    operador_usuario_id, operador_externo, cola_id, departamento_recibido, referencia,
                                    reintentos_restantes, minutos_reintento, usar_prompt_generico, variables,
-                                   intervalos_reintento)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id`,
+                                   intervalos_reintento, prompt_codigo)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING id`,
     [
       empresaId,
       numero,
@@ -281,9 +291,12 @@ export async function procesarSolicitudLlamadaIA(args: {
       reintentos,
       minutosReintento,
       // Solo tiene sentido si la llamada trae su propio guion (si no, ya se usa el prompt general completo).
-      Boolean(promptFinal) && (Boolean(reglaAplicada?.usarPromptGenerico) || esVerdadero(cuerpo.usar_prompt_generico)),
+      Boolean(promptFinal) &&
+        ((promptBiblioteca ? promptBiblioteca.usar_prompt_generico : Boolean(reglaAplicada?.usarPromptGenerico)) ||
+          esVerdadero(cuerpo.usar_prompt_generico)),
       JSON.stringify(variablesFinales),
       seguimientos.length ? seguimientos : null,
+      promptBiblioteca?.codigo ?? null,
     ]
   );
   const llamadaWebhookId = solicitud.rows[0].id;
@@ -295,6 +308,7 @@ export async function procesarSolicitudLlamadaIA(args: {
   const base = {
     id: llamadaWebhookId,
     regla_aplicada: reglaAplicada?.nombre ?? null,
+    ...(promptBiblioteca ? { prompt_id: promptBiblioteca.codigo, prompt_nombre: promptBiblioteca.nombre } : {}),
     ...infoDepartamento,
     ...(operadorExterno ? { operador_identificado: Boolean(operadorUsuarioId) } : {}),
     ...(referencia ? { referencia } : {}),

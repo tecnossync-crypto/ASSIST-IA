@@ -12,7 +12,7 @@ export function ConfiguracionHeader({
 }) {
   return (
     <div className="flex flex-col gap-3">
-      <Link href="/configuracion" className="text-sm text-muted hover:underline">
+      <Link href="/configuracion" className="text-sm text-muted hover:underline lg:hidden">
         ← Configuración
       </Link>
       <div className="flex items-center gap-3">

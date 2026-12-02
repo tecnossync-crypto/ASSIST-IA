@@ -34,7 +34,7 @@ export async function programarReintentoSiNoContesto(callSid: string, status: st
     `UPDATE llamadas_webhook SET reintento_creado = true
      WHERE call_sid = $1 AND reintentos_restantes > 0 AND NOT reintento_creado
      RETURNING id, empresa_id, numero, prompt, origen, regla_aplicada_id, operador_usuario_id, operador_externo, cola_id,
-               departamento_recibido, referencia, reintentos_restantes, minutos_reintento, intento, usar_prompt_generico, variables, intervalos_reintento`,
+               departamento_recibido, referencia, reintentos_restantes, minutos_reintento, intento, usar_prompt_generico, variables, intervalos_reintento, prompt_codigo`,
     [callSid]
   );
   const o = orig.rows[0];
@@ -49,8 +49,8 @@ export async function programarReintentoSiNoContesto(callSid: string, status: st
   const nueva = await pool.query<{ id: string }>(
     `INSERT INTO llamadas_webhook (empresa_id, numero, prompt, origen, regla_aplicada_id, operador_usuario_id, operador_externo,
                                    cola_id, departamento_recibido, referencia, reintentos_restantes, minutos_reintento,
-                                   reintento_de, intento, programada_para, usar_prompt_generico, variables, intervalos_reintento)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now() + ($15 || ' minutes')::interval, $16, $17, $18)
+                                   reintento_de, intento, programada_para, usar_prompt_generico, variables, intervalos_reintento, prompt_codigo)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now() + ($15 || ' minutes')::interval, $16, $17, $18, $19)
      RETURNING id`,
     [
       o.empresa_id,
@@ -71,6 +71,7 @@ export async function programarReintentoSiNoContesto(callSid: string, status: st
       o.usar_prompt_generico,
       JSON.stringify(o.variables ?? {}),
       restantes.length ? restantes : null,
+      o.prompt_codigo ?? null,
     ]
   );
   await encolarLlamadaIA({

@@ -3,33 +3,10 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import {
-  LayoutDashboard,
-  Phone,
-  Megaphone,
-  Users,
-  Braces,
-  Settings,
-  Radio,
-  LogOut,
-  X,
-  Terminal,
-  ChevronDown,
-  Building2,
-  Bot,
-  Workflow,
-  Headset,
-  Network,
-  Plug,
-  HardDrive,
-  History,
-  BarChart3,
-  CalendarClock,
-} from "lucide-react";
+import { LayoutDashboard, Phone, Megaphone, Settings, Radio, LogOut, X, BarChart3, CalendarClock } from "lucide-react";
 import { cerrarSesionAction } from "@/app/logout/actions";
 import { useMobileNav } from "./MobileNavContext";
 import { permisosDe, type Permisos } from "@/lib/permisos";
-import { ShieldCheck } from "lucide-react";
 
 const ITEMS = [
   { href: "/", label: "Resumen", Icon: LayoutDashboard },
@@ -37,43 +14,6 @@ const ITEMS = [
   { href: "/reportes", label: "Reportes", Icon: BarChart3 },
   { href: "/campanas", label: "Campañas", Icon: Megaphone },
   { href: "/seguimiento", label: "Seguimiento", Icon: CalendarClock },
-];
-
-// Solo admin. "Registros API" vive acá (aunque su ruta es /api-logs) para
-// que todo lo de administración quede agrupado bajo Configuración.
-const GRUPOS_CONFIGURACION = [
-  {
-    titulo: "Negocio",
-    items: [
-      { href: "/configuracion/empresa", label: "Empresa", Icon: Building2 },
-      { href: "/configuracion/ia", label: "Inteligencia Artificial", Icon: Bot },
-      { href: "/configuracion/variables", label: "Variables de llamada", Icon: Braces },
-      { href: "/configuracion/contactos", label: "Campos y diseño", Icon: Users },
-      { href: "/configuracion/flujos", label: "Flujos de trabajo", Icon: Workflow },
-    ],
-  },
-  {
-    titulo: "Equipo",
-    items: [
-      { href: "/configuracion/agentes", label: "Agentes", Icon: Headset },
-      { href: "/configuracion/roles", label: "Roles y permisos", Icon: ShieldCheck },
-      { href: "/configuracion/enrutamiento", label: "Enrutamiento", Icon: Network },
-    ],
-  },
-  {
-    titulo: "Conexiones",
-    items: [
-      { href: "/configuracion/integraciones", label: "Integraciones", Icon: Plug },
-      { href: "/api-logs", label: "Registros API", Icon: Terminal },
-    ],
-  },
-  {
-    titulo: "Sistema",
-    items: [
-      { href: "/configuracion/almacenamiento", label: "Almacenamiento", Icon: HardDrive },
-      { href: "/configuracion/auditoria", label: "Auditoría", Icon: History },
-    ],
-  },
 ];
 
 // Admin y supervisor — no operador.
@@ -111,13 +51,7 @@ export function Sidebar({ sesion }: { sesion: { nombre: string; rol: string; per
     (i) => visible[i.href] !== false
   );
 
-  // El submenú de Configuración se abre solo cuando se está dentro de
-  // alguna de sus pantallas, y se puede abrir/cerrar a mano.
   const dentroDeConfiguracion = pathname.startsWith("/configuracion") || pathname.startsWith("/api-logs");
-  const [configAbierto, setConfigAbierto] = useState(dentroDeConfiguracion);
-  useEffect(() => {
-    if (dentroDeConfiguracion) setConfigAbierto(true);
-  }, [dentroDeConfiguracion]);
 
   // Indicadores de "hay más arriba/abajo" cuando la lista es más alta que la
   // pantalla (degradado discreto en el borde), en vez de que el usuario
@@ -140,18 +74,7 @@ export function Sidebar({ sesion }: { sesion: { nombre: string; rol: string; per
     observer.observe(el);
     if (el.firstElementChild) observer.observe(el.firstElementChild);
     return () => observer.disconnect();
-  }, [medirScroll, configAbierto]);
-
-  // Al abrir Configuración o cambiar de pantalla, lleva a la vista la opción
-  // activa para no tener que buscarla desplazando el menú a mano.
-  useEffect(() => {
-    if (!configAbierto) return;
-    const t = setTimeout(() => {
-      const activo = navRef.current?.querySelector<HTMLElement>("[data-activo='true']");
-      activo?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    }, 220);
-    return () => clearTimeout(t);
-  }, [configAbierto, pathname]);
+  }, [medirScroll]);
 
   return (
     <>
@@ -219,80 +142,14 @@ export function Sidebar({ sesion }: { sesion: { nombre: string; rol: string; per
 
               {esAdmin && (
                 <div className="mt-1 border-t border-white/5 pt-1">
-                  <div
-                    className={`${CLASE_ITEM_BASE} text-sm ${dentroDeConfiguracion ? CLASE_ACTIVO : CLASE_INACTIVO}`}
+                  <Link
+                    href="/configuracion"
+                    onClick={() => setAbierto(false)}
+                    className={`${CLASE_ITEM_BASE} gap-3 px-3 py-1.5 text-sm ${dentroDeConfiguracion ? CLASE_ACTIVO : CLASE_INACTIVO}`}
                   >
-                    <Link
-                      href="/configuracion"
-                      onClick={() => {
-                        setConfigAbierto(true);
-                        setAbierto(false);
-                      }}
-                      className="flex flex-1 items-center gap-3 px-3 py-1.5"
-                    >
-                      <Settings size={16} strokeWidth={2} />
-                      Configuración
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => setConfigAbierto((v) => !v)}
-                      aria-label={configAbierto ? "Contraer Configuración" : "Desplegar Configuración"}
-                      aria-expanded={configAbierto}
-                      className="rounded-md px-3 py-1.5 hover:bg-white/5"
-                    >
-                      <ChevronDown
-                        size={15}
-                        className={"transition-transform duration-200 " + (configAbierto ? "rotate-180" : "")}
-                      />
-                    </button>
-                  </div>
-
-                  {/* Despliegue animado: la fila crece de 0 a su alto real
-                      (grid-template-rows 0fr -> 1fr), sin saltos. */}
-                  <div
-                    className={
-                      "grid transition-[grid-template-rows] duration-200 ease-out " +
-                      (configAbierto ? "grid-rows-[1fr]" : "grid-rows-[0fr]")
-                    }
-                    aria-hidden={!configAbierto}
-                  >
-                    <div className="overflow-hidden">
-                      <div className="ml-[18px] mt-1 flex flex-col gap-2 border-l border-white/10 pb-1 pl-2">
-                        {GRUPOS_CONFIGURACION.map((grupo) => (
-                          <div key={grupo.titulo} className="flex flex-col gap-0.5">
-                            <p className="px-3 pt-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                              {grupo.titulo}
-                            </p>
-                            {grupo.items
-                              .filter(
-                                ({ href }) =>
-                                  (href !== "/configuracion/roles" || permisos.roles) &&
-                                  (href !== "/api-logs" || permisos.registros_api)
-                              )
-                              .map(({ href, label, Icon }) => {
-                              const activo = pathname.startsWith(href);
-                              return (
-                                <Link
-                                  key={href}
-                                  href={href}
-                                  tabIndex={configAbierto ? 0 : -1}
-                                  data-activo={activo}
-                                  onClick={() => setAbierto(false)}
-                                  className={`${CLASE_ITEM_BASE} gap-2.5 px-3 py-1 text-[13px] ${activo ? CLASE_ACTIVO : CLASE_INACTIVO}`}
-                                >
-                                  {activo && (
-                                    <span className="absolute -left-[9px] top-1 bottom-1 w-0.5 rounded-full bg-indigo-400" />
-                                  )}
-                                  <Icon size={14} strokeWidth={2} />
-                                  {label}
-                                </Link>
-                              );
-                            })}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
+                    <Settings size={16} strokeWidth={2} />
+                    Configuración
+                  </Link>
                 </div>
               )}
             </div>
