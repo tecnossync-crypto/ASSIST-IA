@@ -392,6 +392,7 @@ export interface CampanaResumen {
   pendientes: string;
   llamando: string;
   programada_para: string | null;
+  etiqueta: string | null;
 }
 
 export interface CampanaContacto {
@@ -416,6 +417,7 @@ export interface CampanaDetalle {
     guion_override: GuionAgente | null;
     creado_en: string;
     programada_para: string | null;
+    etiqueta: string | null;
   };
   contactos: CampanaContacto[];
 }
@@ -436,6 +438,7 @@ export async function crearCampana(data: {
   horasEntreReintentos: number;
   guionOverride?: GuionAgente | null;
   programadaPara?: string | null;
+  etiqueta?: string | null;
 }): Promise<{ campanaId: string }> {
   const res = await fetch(new URL("/api/campanas", BACKEND_URL), {
     method: "POST",

@@ -24,7 +24,7 @@ export async function campanasRoutes(app: FastifyInstance) {
     // progreso real de la campaña — son llamadas de verificación, no envíos.
     const result = await pool.query(
       `SELECT
-         c.id, c.nombre, c.estado, c.reintentos_max, c.horas_entre_reintentos, c.creado_en, c.programada_para,
+         c.id, c.nombre, c.etiqueta, c.estado, c.reintentos_max, c.horas_entre_reintentos, c.creado_en, c.programada_para,
          COUNT(cc.*) AS total_contactos,
          COUNT(cc.*) FILTER (WHERE cc.estado = 'completada') AS completados,
          COUNT(cc.*) FILTER (WHERE cc.estado = 'fallida') AS fallidos,
@@ -50,14 +50,28 @@ export async function campanasRoutes(app: FastifyInstance) {
       horasEntreReintentos?: number;
       guionOverride?: Record<string, unknown> | null;
       programadaPara?: string | null;
+      etiqueta?: string | null;
     };
   }>("/api/campanas", async (req, reply) => {
-    const { empresaId, nombre, contactos, reintentosMax, horasEntreReintentos, guionOverride, programadaPara } =
+    const { empresaId, nombre, contactos, reintentosMax, horasEntreReintentos, guionOverride, programadaPara, etiqueta } =
       req.body;
 
     if (!empresaId || !nombre || !contactos?.length) {
       reply.code(400).send({ error: "empresaId, nombre y al menos un contacto son requeridos" });
       return;
+    }
+
+    // Cuándo empieza (opcional): fecha con zona, no más de 90 días adelante. La campaña queda programada y arranca sola.
+    if (programadaPara) {
+      const d = new Date(programadaPara);
+      if (Number.isNaN(d.getTime())) {
+        reply.code(400).send({ error: "programadaPara no es una fecha válida (ISO 8601)" });
+        return;
+      }
+      if (d.getTime() - Date.now() > 90 * 24 * 60 * 60 * 1000) {
+        reply.code(400).send({ error: "La campaña no puede programarse a más de 90 días" });
+        return;
+      }
     }
 
     // Variables de cada fila: se exigen las obligatorias del panel y se revisa el formato, ANTES de crear nada.
@@ -111,8 +125,8 @@ export async function campanasRoutes(app: FastifyInstance) {
       await client.query("BEGIN");
 
       const campana = await client.query<{ id: string }>(
-        `INSERT INTO campanas (empresa_id, nombre, reintentos_max, horas_entre_reintentos, guion_override, programada_para)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        `INSERT INTO campanas (empresa_id, nombre, reintentos_max, horas_entre_reintentos, guion_override, programada_para, etiqueta)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          RETURNING id`,
         [
           empresaId,
@@ -121,6 +135,7 @@ export async function campanasRoutes(app: FastifyInstance) {
           horasEntreReintentos ?? 4,
           guionOverride ? JSON.stringify(guionOverride) : null,
           programadaPara || null,
+          etiqueta?.trim() ? etiqueta.trim().slice(0, 60) : null,
         ]
       );
       const campanaId = campana.rows[0].id;
@@ -147,7 +162,7 @@ export async function campanasRoutes(app: FastifyInstance) {
     const { id } = req.params;
 
     const campana = await pool.query(
-      `SELECT id, empresa_id, nombre, estado, reintentos_max, horas_entre_reintentos, guion_override, creado_en, programada_para
+      `SELECT id, empresa_id, nombre, etiqueta, estado, reintentos_max, horas_entre_reintentos, guion_override, creado_en, programada_para
        FROM campanas WHERE id = $1`,
       [id]
     );

@@ -4,6 +4,7 @@ import { listarCampanas, obtenerVariablesEntrada } from "@/lib/api";
 import { formatFechaHora } from "@/lib/format";
 import { crearCampanaAction, iniciarCampanaAction, pausarCampanaAction } from "./actions";
 import { CampanaContactosInput } from "@/components/CampanaContactosInput";
+import { CampanaCuandoEmpieza } from "@/components/CampanaCuandoEmpieza";
 import { BotonAccion } from "@/components/BotonAccion";
 import { EncabezadoPagina, EstadoVacio, InsigniaEstadoCampana, Metrica, TarjetaTabla, TH } from "@/components/ui";
 
@@ -11,9 +12,11 @@ const CAMPO =
   "w-full rounded-lg border border-edge bg-surface px-3 py-2 text-sm text-ink focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20";
 const ETIQUETA = "text-sm font-medium text-ink-2";
 
-export default async function CampanasPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
-  const { error } = await searchParams;
-  const [campanas, variables] = await Promise.all([listarCampanas(), obtenerVariablesEntrada().catch(() => [])]);
+export default async function CampanasPage({ searchParams }: { searchParams: Promise<{ error?: string; etiqueta?: string }> }) {
+  const { error, etiqueta: filtroEtiqueta } = await searchParams;
+  const [todas, variables] = await Promise.all([listarCampanas(), obtenerVariablesEntrada().catch(() => [])]);
+  const etiquetas = [...new Set(todas.map((c) => c.etiqueta).filter((e): e is string => Boolean(e)))].sort();
+  const campanas = filtroEtiqueta ? todas.filter((c) => c.etiqueta === filtroEtiqueta) : todas;
 
   const activas = campanas.filter((c) => c.estado === "en_curso").length;
   const totalContactos = campanas.reduce((s, c) => s + Number(c.total_contactos), 0);
@@ -65,6 +68,14 @@ export default async function CampanasPage({ searchParams }: { searchParams: Pro
           </div>
 
           <div className="flex flex-col gap-1.5">
+            <label htmlFor="etiqueta" className={ETIQUETA}>
+              Etiqueta del lote <span className="font-normal text-muted">(opcional)</span>
+            </label>
+            <input id="etiqueta" name="etiqueta" maxLength={60} placeholder="Ej: renovaciones-dic" className={CAMPO} />
+            <p className="text-xs text-muted">Sirve para encontrar y filtrar este lote aquí y en el reporte de llamadas.</p>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
             <label htmlFor="contactos" className={ETIQUETA}>
               Números a llamar
             </label>
@@ -96,6 +107,8 @@ export default async function CampanasPage({ searchParams }: { searchParams: Pro
             </div>
           </div>
 
+          <CampanaCuandoEmpieza />
+
           <div className="flex flex-col gap-1.5">
             <label htmlFor="prompt_override" className={ETIQUETA}>
               Guion específico de esta campaña <span className="font-normal text-muted">(opcional)</span>
@@ -117,6 +130,24 @@ export default async function CampanasPage({ searchParams }: { searchParams: Pro
           </button>
         </form>
       </details>
+
+      {etiquetas.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-muted">Etiqueta:</span>
+          <Link href="/campanas" className={`rounded-full px-2.5 py-1 ${!filtroEtiqueta ? "bg-indigo-600 text-white" : "bg-surface-2 text-ink-2 hover:bg-indigo-50"}`}>
+            Todas
+          </Link>
+          {etiquetas.map((e) => (
+            <Link
+              key={e}
+              href={`/campanas?etiqueta=${encodeURIComponent(e)}`}
+              className={`rounded-full px-2.5 py-1 ${filtroEtiqueta === e ? "bg-indigo-600 text-white" : "bg-surface-2 text-ink-2 hover:bg-indigo-50"}`}
+            >
+              {e}
+            </Link>
+          ))}
+        </div>
+      )}
 
       <TarjetaTabla>
         <table className="w-full min-w-[680px] text-sm">
@@ -142,9 +173,20 @@ export default async function CampanasPage({ searchParams }: { searchParams: Pro
                     <Link href={`/campanas/${c.id}`} className="font-medium text-indigo-700 hover:underline dark:text-indigo-300">
                       {c.nombre}
                     </Link>
+                    {c.etiqueta && (
+                      <Link
+                        href={`/campanas?etiqueta=${encodeURIComponent(c.etiqueta)}`}
+                        className="ml-2 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-500/10 dark:text-indigo-300"
+                      >
+                        {c.etiqueta}
+                      </Link>
+                    )}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3">
                     <InsigniaEstadoCampana estado={c.estado} />
+                    {c.estado === "borrador" && c.programada_para && (
+                      <p className="mt-1 text-xs text-muted">Empieza {formatFechaHora(c.programada_para)}</p>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex h-1.5 overflow-hidden rounded-full bg-surface-2 ring-1 ring-edge">

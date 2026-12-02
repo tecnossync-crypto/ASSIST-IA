@@ -11,6 +11,21 @@ export async function crearCampanaAction(formData: FormData) {
   const reintentosMax = parseInt(String(formData.get("reintentos_max") ?? "2"), 10) || 0;
   const horasEntreReintentos = parseFloat(String(formData.get("horas_entre_reintentos") ?? "4")) || 1;
   const promptOverride = String(formData.get("prompt_override") ?? "").trim();
+  const etiqueta = String(formData.get("etiqueta") ?? "").trim();
+
+  // ¿Cuándo empieza? a mano | de inmediato | dentro de un tiempo | fecha exacta.
+  const modoInicio = String(formData.get("inicio_modo") ?? "manual");
+  let programadaPara: string | null = null;
+  if (modoInicio === "espera") {
+    const cantidad = Math.floor(Number(formData.get("inicio_cantidad") ?? 0));
+    const unidad = String(formData.get("inicio_unidad") ?? "dias");
+    const porUnidad = unidad === "dias" ? 1440 : unidad === "horas" ? 60 : 1;
+    if (!Number.isFinite(cantidad) || cantidad < 1) redirect("/campanas?error=" + encodeURIComponent("Pon cuánto tiempo esperar antes de empezar."));
+    programadaPara = new Date(Date.now() + Math.min(cantidad * porUnidad, 90 * 1440) * 60_000).toISOString();
+  } else if (modoInicio === "fecha") {
+    programadaPara = String(formData.get("inicio_fecha_iso") ?? "").trim() || null;
+    if (!programadaPara) redirect("/campanas?error=" + encodeURIComponent("Elige la fecha y hora en que empieza la campaña."));
+  }
 
   // Una línea por número; con encabezado, cada columna extra es una variable de esa llamada (ver lib/csv.ts).
   const contactos = parseTablaLlamadas(contactosRaw).filas;
@@ -25,7 +40,11 @@ export async function crearCampanaAction(formData: FormData) {
       reintentosMax,
       horasEntreReintentos,
       guionOverride: promptOverride ? { prompt_personalizado: promptOverride } : null,
+      programadaPara,
+      etiqueta: etiqueta || null,
     }));
+    // "De inmediato": se inicia al crearla (el despachador respeta horario y tope de simultáneas).
+    if (modoInicio === "ahora") await iniciarCampana(campanaId);
   } catch (err) {
     // En producción Next oculta el texto de los errores de acciones: se muestra en la propia página.
     redirect(`/campanas?error=${encodeURIComponent(err instanceof Error ? err.message : "No se pudo crear la campaña")}`);

@@ -634,6 +634,7 @@ export async function construirExcel(d: DatosExcel): Promise<Buffer> {
     { clave: "motivo", titulo: "Motivo", ancho: 34 },
     { clave: "resultado_conversacion", titulo: "Resultado de la conversación", ancho: 40 },
     // Lo que mandó el cliente al pedir la llamada (columnas dinámicas) y lo que el bot capturó.
+    { clave: "etiqueta_lote", titulo: "Etiqueta del lote", ancho: 20 },
     { clave: "nombre_cliente", titulo: "Nombre del cliente", ancho: 24 },
     { clave: "referencia", titulo: "Referencia", ancho: 20 },
     ...Object.keys(d.filas[0] ?? {})
