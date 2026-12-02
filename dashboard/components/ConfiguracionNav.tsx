@@ -2,14 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { GrupoConfiguracion } from "@/lib/configuracion-menu";
+import { gruposVisibles } from "@/lib/configuracion-menu";
 
 /**
  * Navegación de Configuración: columna fija a la izquierda (con grupos) en pantallas grandes y una tira de pestañas
  * deslizable en celular. Reemplaza el desplegable anidado del menú principal.
  */
-export function ConfiguracionNav({ grupos }: { grupos: GrupoConfiguracion[] }) {
+export function ConfiguracionNav({ permisos }: { permisos: { roles: boolean; registros_api: boolean } }) {
   const pathname = usePathname();
+  // Los íconos son funciones: no se pueden pasar de un componente de servidor a uno de cliente, por eso el menú se arma aquí.
+  const grupos = gruposVisibles(permisos);
   const activoDe = (href: string) => pathname === href || pathname.startsWith(href + "/");
 
   return (
