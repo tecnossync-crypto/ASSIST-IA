@@ -459,13 +459,24 @@ wss.on("connection", (ws) => {
               if (!session) return;
               console.log(`[${session.callSid}] duración máxima alcanzada, cerrando llamada`);
               const despedidaPorLimite =
-                "Hemos llegado al tiempo máximo para esta llamada, así que la voy a finalizar aquí. Gracias por su tiempo.";
+                "Hemos llegado al tiempo máximo de esta llamada, así que la voy a finalizar. Nos comunicaremos con usted más adelante para continuar. Gracias por su tiempo.";
               session.registrarTurnoAgente(despedidaPorLimite);
               await hablar(ws, session, despedidaPorLimite);
               finalizadaManualmente = true;
+              cancelarReanudacion();
+              cancelarInactividad();
               await session.finalizar();
               enviar(ws, { type: "end" });
               ws.close();
+              // Respaldo: si el "end" no llevó a colgar (la llamada quedaría abierta y facturando), se corta en Twilio
+              // pasado el tiempo de la despedida. Si ya estaba colgada, no hace nada.
+              const callSidACerrar = session.callSid;
+              const empresaACerrar = session.empresaId;
+              setTimeout(() => {
+                colgarLlamadaEnBackend(callSidACerrar, empresaACerrar).catch((err) =>
+                  console.error(`[${callSidACerrar}] no se pudo confirmar el corte por límite en el backend:`, err)
+                );
+              }, Math.min(15_000, Math.max(6_000, despedidaPorLimite.length * 80)));
             } catch (err) {
               console.error(`[${session?.callSid}] Error cerrando la llamada por límite de duración:`, err);
             }
