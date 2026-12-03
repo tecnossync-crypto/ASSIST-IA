@@ -10,14 +10,16 @@ export function claveNumero(numero: string): string {
  * interesa" ni se descartan como duplicados, para poder repetir pruebas sin tocar la base de datos. Solo estos números:
  * a los clientes reales se les sigue respetando la pausa.
  */
-export function esNumeroDePrueba(numero: string): boolean {
-  const clave = claveNumero(numero);
-  if (clave.length < 7) return false;
+export function clavesDePrueba(): string[] {
   return (process.env.NUMEROS_PRUEBA ?? "")
     .split(/[,;\s]+/)
     .map(claveNumero)
-    .filter((c) => c.length >= 7)
-    .includes(clave);
+    .filter((c) => c.length >= 7);
+}
+
+export function esNumeroDePrueba(numero: string): boolean {
+  const clave = claveNumero(numero);
+  return clave.length >= 7 && clavesDePrueba().includes(clave);
 }
 
 export interface Pausa {

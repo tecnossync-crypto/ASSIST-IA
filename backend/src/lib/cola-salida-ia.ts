@@ -1,5 +1,6 @@
 import { pool } from "../db/pool.js";
 import { iniciarLlamadaIA } from "./llamadas-ia.js";
+import { clavesDePrueba } from "./pausas.js";
 
 /**
  * Cola de salida de las llamadas de IA que NO son de campaña (pedidas por API o lanzadas por flujos). Antes cada
@@ -95,13 +96,15 @@ async function despacharInterno(): Promise<number> {
      WHERE p.id IN (
        SELECT p2.id FROM llamadas_programadas p2
        JOIN empresas e ON e.id = p2.empresa_id
-       WHERE p2.estado = 'pendiente' AND p2.fecha_programada <= now() AND ${SQL_EN_HORARIO}
+       WHERE p2.estado = 'pendiente' AND p2.fecha_programada <= now()
+         AND (${SQL_EN_HORARIO} OR right(regexp_replace(p2.numero, '\\D', '', 'g'), 10) = ANY($2::text[]))
        ORDER BY p2.fecha_programada, p2.creado_en
        LIMIT $1
        FOR UPDATE OF p2 SKIP LOCKED
      )
      RETURNING p.id, p.empresa_id, p.numero, p.llamada_webhook_id, p.flujo_id`,
-    [Math.min(LOTE_MAX, cupo)]
+    // Los números de prueba (NUMEROS_PRUEBA) salen a cualquier hora; los clientes reales respetan el horario.
+    [Math.min(LOTE_MAX, cupo), clavesDePrueba()]
   );
 
   let originadas = 0;
