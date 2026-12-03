@@ -5,6 +5,21 @@ export function claveNumero(numero: string): string {
   return numero.replace(/\D/g, "").slice(-10);
 }
 
+/**
+ * Números de PRUEBA (variable NUMEROS_PRUEBA, separados por coma: "8095551234,8295559999"). Nunca se pausan por "no le
+ * interesa" ni se descartan como duplicados, para poder repetir pruebas sin tocar la base de datos. Solo estos números:
+ * a los clientes reales se les sigue respetando la pausa.
+ */
+export function esNumeroDePrueba(numero: string): boolean {
+  const clave = claveNumero(numero);
+  if (clave.length < 7) return false;
+  return (process.env.NUMEROS_PRUEBA ?? "")
+    .split(/[,;\s]+/)
+    .map(claveNumero)
+    .filter((c) => c.length >= 7)
+    .includes(clave);
+}
+
 export interface Pausa {
   id: string;
   numero: string;
@@ -16,7 +31,7 @@ export interface Pausa {
 /** ¿Hay una pausa vigente para este número? (sin fecha de fin = vigente siempre hasta que se quite). */
 export async function numeroPausado(empresaId: string, numero: string): Promise<Pausa | null> {
   const clave = claveNumero(numero);
-  if (clave.length < 7) return null;
+  if (clave.length < 7 || esNumeroDePrueba(numero)) return null;
   const r = await pool.query<Pausa>(
     `SELECT id, numero, hasta, motivo, creado_en FROM numeros_pausados
      WHERE empresa_id = $1 AND numero_clave = $2 AND (hasta IS NULL OR hasta > now())`,
@@ -34,7 +49,7 @@ export async function pausarNumero(opts: {
   llamadaId?: string | null;
 }): Promise<void> {
   const clave = claveNumero(opts.numero);
-  if (clave.length < 7) return;
+  if (clave.length < 7 || esNumeroDePrueba(opts.numero)) return;
   const dias = opts.dias && opts.dias > 0 ? Math.min(Math.floor(opts.dias), 3650) : null;
   await pool.query(
     `INSERT INTO numeros_pausados (empresa_id, numero, numero_clave, hasta, motivo, llamada_id)

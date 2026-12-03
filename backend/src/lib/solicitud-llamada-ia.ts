@@ -8,7 +8,7 @@ import { resolverDepartamento } from "./departamentos.js";
 import { despacharColaIA, encolarLlamadaIA } from "./cola-salida-ia.js";
 import { mapearPropietarioCliente } from "./propietario-cliente.js";
 import { reintentosPorDefecto } from "./reintento-buzon.js";
-import { numeroPausado } from "./pausas.js";
+import { esNumeroDePrueba, numeroPausado } from "./pausas.js";
 import { resolverPromptPorId } from "./prompts-llamada.js";
 
 /** true / "true" / 1 / "1" / "si" -> verdadero. */
@@ -214,7 +214,7 @@ export async function procesarSolicitudLlamadaIA(args: {
   // ── Anti-duplicados: la misma referencia (ej. la misma cotización) no se llama dos veces dentro de la ventana, ni se
   // encolan dos llamadas al mismo número para la misma hora. Responde OK (es idempotente), sin llamar de nuevo.
   const horasNoRepetir = Number.isFinite(Number(cuerpo.no_repetir_horas)) ? Number(cuerpo.no_repetir_horas) : 24;
-  if (referencia && horasNoRepetir > 0) {
+  if (referencia && horasNoRepetir > 0 && !esNumeroDePrueba(numero)) {
     const dup = await pool.query<{ id: string }>(
       `SELECT w.id FROM llamadas_webhook w
        LEFT JOIN llamadas_programadas p ON p.llamada_webhook_id = w.id
@@ -240,7 +240,7 @@ export async function procesarSolicitudLlamadaIA(args: {
      LIMIT 1`,
     [empresaId, digitos, cuando.toISOString()]
   );
-  if (pendiente.rows[0]) {
+  if (pendiente.rows[0] && !esNumeroDePrueba(numero)) {
     await registrar(true, undefined);
     return {
       codigo: 200,
