@@ -47,6 +47,18 @@ export async function colaLlamadasIARoutes(app: FastifyInstance): Promise<void> 
     return estadoCola(empresaId);
   });
 
+  // Límite diario de llamadas de IA. maximo null o vacío = sin límite; 0 = detener todas las llamadas automáticas.
+  app.put<{ Body: { empresaId?: string; maximo?: number | null } }>("/api/llamadas-ia/limite-diario", async (req, reply) => {
+    const empresaId = req.body?.empresaId;
+    if (!empresaId) return reply.code(400).send({ error: "empresaId es requerido" });
+    const maximo = req.body?.maximo ?? null;
+    if (maximo !== null && (!Number.isInteger(maximo) || maximo < 0 || maximo > 100000)) {
+      return reply.code(400).send({ error: "El límite diario debe ser un número entero entre 0 y 100000, o vacío." });
+    }
+    await pool.query("UPDATE empresas SET llamadas_ia_max_diarias = $2 WHERE id = $1", [empresaId, maximo]);
+    return estadoCola(empresaId);
+  });
+
   // Cancela las llamadas que siguen esperando en la cola.
   app.post<{ Body: { empresaId?: string } }>("/api/llamadas-ia/cola/vaciar", async (req, reply) => {
     const empresaId = req.body?.empresaId;

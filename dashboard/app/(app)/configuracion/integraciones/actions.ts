@@ -11,6 +11,7 @@ import {
   probarReglasApiLlamadas,
   type ResultadoPruebaRegla,
   guardarHorarioColaIA,
+  guardarLimiteDiarioIA,
   vaciarColaIA,
 } from "@/lib/api";
 import { auditar } from "@/lib/session";
@@ -207,6 +208,17 @@ export async function guardarHorarioColaAction(data: {
   }
   revalidatePath("/configuracion/integraciones");
   await auditar("actualizar", "horario_llamadas_ia", data);
+  return { ok: true };
+}
+
+export async function guardarLimiteDiarioAction(maximo: number | null): Promise<{ ok?: boolean; error?: string }> {
+  try {
+    await guardarLimiteDiarioIA(maximo);
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "No se pudo guardar el límite." };
+  }
+  revalidatePath("/configuracion/integraciones");
+  await auditar("actualizar", "limite_diario_llamadas_ia", { maximo });
   return { ok: true };
 }
 

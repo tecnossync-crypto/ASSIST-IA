@@ -347,7 +347,7 @@ export async function procesarSolicitudLlamadaIA(args: {
       ok: true,
       en_cola: true,
       posicion_en_cola: Number(fila?.posicion ?? 0) + 1,
-      aviso: "La llamada quedó en la cola y saldrá en cuanto haya línea libre (y dentro del horario permitido, si lo configuraste).",
+      aviso: "La llamada quedó en la cola y saldrá en cuanto haya línea libre (dentro del horario permitido y del límite diario, si los configuraste).",
       ...base,
     },
   };

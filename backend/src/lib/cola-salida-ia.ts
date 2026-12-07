@@ -1,6 +1,7 @@
 import { pool } from "../db/pool.js";
 import { iniciarLlamadaIA } from "./llamadas-ia.js";
-import { clavesDePrueba } from "./pausas.js";
+import { clavesDePrueba, esNumeroDePrueba } from "./pausas.js";
+import { apartarCupoDiario, devolverCupoDiario, SQL_BAJO_TOPE_DIARIO, usoDiario } from "./tope-diario.js";
 
 /**
  * Cola de salida de las llamadas de IA que NO son de campaña (pedidas por API o lanzadas por flujos). Antes cada
@@ -97,18 +98,25 @@ async function despacharInterno(): Promise<number> {
        SELECT p2.id FROM llamadas_programadas p2
        JOIN empresas e ON e.id = p2.empresa_id
        WHERE p2.estado = 'pendiente' AND p2.fecha_programada <= now()
-         AND (${SQL_EN_HORARIO} OR right(regexp_replace(p2.numero, '\\D', '', 'g'), 10) = ANY($2::text[]))
+         AND ((${SQL_EN_HORARIO} AND ${SQL_BAJO_TOPE_DIARIO})
+              OR right(regexp_replace(p2.numero, '\\D', '', 'g'), 10) = ANY($2::text[]))
        ORDER BY p2.fecha_programada, p2.creado_en
        LIMIT $1
        FOR UPDATE OF p2 SKIP LOCKED
      )
      RETURNING p.id, p.empresa_id, p.numero, p.llamada_webhook_id, p.flujo_id`,
-    // Los números de prueba (NUMEROS_PRUEBA) salen a cualquier hora; los clientes reales respetan el horario.
+    // Los números de prueba (NUMEROS_PRUEBA) salen a cualquier hora y no gastan cupo diario; los demás respetan ambos.
     [Math.min(LOTE_MAX, cupo), clavesDePrueba()]
   );
 
   let originadas = 0;
   for (const fila of tomadas.rows) {
+    const cuenta = !esNumeroDePrueba(fila.numero);
+    // Se llegó al límite diario a mitad del lote: la llamada vuelve a la cola y sale otro día.
+    if (cuenta && !(await apartarCupoDiario(fila.empresa_id))) {
+      await pool.query("UPDATE llamadas_programadas SET estado = 'pendiente', enviada_en = NULL WHERE id = $1", [fila.id]);
+      continue;
+    }
     try {
       const { callSid } = await iniciarLlamadaIA({
         empresaId: fila.empresa_id,
@@ -130,6 +138,7 @@ async function despacharInterno(): Promise<number> {
       originadas++;
     } catch (err) {
       console.error(`[cola-salida-ia ${fila.id}] error originando la llamada:`, err);
+      if (cuenta) await devolverCupoDiario(fila.empresa_id);
       await pool.query(
         "UPDATE llamadas_programadas SET estado = 'fallida', error = $2, terminada_en = now() WHERE id = $1",
         [fila.id, String(err)]
@@ -154,6 +163,8 @@ export interface EstadoCola {
   fallidas_hoy: number;
   horario: { desde: string | null; hasta: string | null; dias: number[] | null; zona: string };
   en_horario: boolean;
+  /** Límite diario de llamadas (null = sin límite) y cuántas se han usado hoy. */
+  diario: { maximo: number | null; usadas: number };
 }
 
 export async function estadoCola(empresaId: string): Promise<EstadoCola> {
@@ -191,6 +202,7 @@ export async function estadoCola(empresaId: string): Promise<EstadoCola> {
     fallidas_hoy: Number(hoy.rows[0].fallidas),
     horario: { desde: h?.desde ?? null, hasta: h?.hasta ?? null, dias: h?.dias ?? null, zona: h?.zona ?? "America/Santo_Domingo" },
     en_horario: h?.en_horario ?? true,
+    diario: await usoDiario(empresaId),
   };
 }
 

@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { Loader2, Phone, Hourglass, CheckCircle2, AlertTriangle, Clock } from "lucide-react";
 import type { EstadoColaIA } from "@/lib/api";
-import { guardarHorarioColaAction, vaciarColaAction } from "@/app/(app)/configuracion/integraciones/actions";
+import { guardarHorarioColaAction, guardarLimiteDiarioAction, vaciarColaAction } from "@/app/(app)/configuracion/integraciones/actions";
 import { BotonAccion } from "@/components/BotonAccion";
 
 const CAMPO =
@@ -41,6 +41,23 @@ export function ColaEnvioMasivo({ estado }: { estado: EstadoColaIA }) {
   const [mensaje, setMensaje] = useState<{ ok: boolean; texto: string } | null>(null);
   const [pendiente, iniciar] = useTransition();
 
+  const maximoDiario = estado.diario?.maximo ?? null;
+  const usadasHoy = estado.diario?.usadas ?? 0;
+  const [limite, setLimite] = useState(maximoDiario === null ? "" : String(maximoDiario));
+  const [mensajeLimite, setMensajeLimite] = useState<{ ok: boolean; texto: string } | null>(null);
+
+  function guardarLimite() {
+    setMensajeLimite(null);
+    const valor = limite.trim() === "" ? null : Number(limite);
+    if (valor !== null && (!Number.isInteger(valor) || valor < 0)) {
+      return setMensajeLimite({ ok: false, texto: "Escribe un número entero, o deja el campo vacío." });
+    }
+    iniciar(async () => {
+      const r = await guardarLimiteDiarioAction(valor);
+      setMensajeLimite(r.error ? { ok: false, texto: r.error } : { ok: true, texto: "Límite guardado." });
+    });
+  }
+
   function alternarDia(n: number) {
     setDias((d) => (d.includes(n) ? d.filter((x) => x !== n) : [...d, n]));
   }
@@ -76,6 +93,46 @@ export function ColaEnvioMasivo({ estado }: { estado: EstadoColaIA }) {
           Ahora mismo estás fuera del horario permitido: las llamadas en cola salen cuando abra la ventana.
         </p>
       )}
+
+      {maximoDiario !== null && usadasHoy >= maximoDiario && (
+        <p className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
+          Se alcanzó el límite diario ({usadasHoy} de {maximoDiario}): las llamadas en cola salen a partir de mañana.
+        </p>
+      )}
+
+      <div className="rounded-lg border border-edge bg-surface p-4">
+        <h3 className="text-sm font-semibold text-ink">Límite de llamadas por día</h3>
+        <p className="mt-0.5 text-xs text-muted">
+          Cuenta las llamadas automáticas (API, flujos, campañas y reintentos). Al llegar al límite, las demás esperan en
+          cola hasta el día siguiente. Vacío = sin límite; 0 = detener todas. Hoy van {usadasHoy}
+          {maximoDiario !== null ? ` de ${maximoDiario}` : ""}.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <input
+            type="number"
+            min={0}
+            step={1}
+            className={`${CAMPO} w-32`}
+            value={limite}
+            onChange={(e) => setLimite(e.target.value)}
+            placeholder="Sin límite"
+            aria-label="Máximo de llamadas por día"
+          />
+          <button
+            type="button"
+            onClick={guardarLimite}
+            disabled={pendiente}
+            className="inline-flex items-center gap-1.5 rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+          >
+            {pendiente && <Loader2 size={14} className="animate-spin" />}
+            Guardar límite
+          </button>
+          {mensajeLimite && (
+            <span className={`text-xs ${mensajeLimite.ok ? "text-emerald-600" : "text-red-600"}`}>{mensajeLimite.texto}</span>
+          )}
+        </div>
+      </div>
 
       <div className="rounded-lg border border-edge bg-surface p-4">
         <h3 className="text-sm font-semibold text-ink">Horario permitido para llamar</h3>

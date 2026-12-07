@@ -2,6 +2,7 @@ import { pool } from "../db/pool.js";
 import { clienteTwilioEmpresa, resolverDestinoSaliente } from "../lib/twilio-empresa.js";
 import { registrarFallbackCentral } from "../lib/fallback-central.js";
 import { limiteSimultaneas, llamadasIAEnAire, SQL_EN_HORARIO } from "../lib/cola-salida-ia.js";
+import { apartarCupoDiario, devolverCupoDiario, SQL_BAJO_TOPE_DIARIO } from "../lib/tope-diario.js";
 
 // Cuántos contactos se marcan "listos para llamar" por cada tick. Es el
 // control de ritmo: con TICK_MS=20s y LOTE=3, salen ~9 llamadas/minuto por
@@ -49,6 +50,7 @@ export async function procesarTickCampanas(publicBaseUrl: string) {
        AND cc.es_prueba = false
        AND cc.proximo_intento_en <= now()
        AND ${SQL_EN_HORARIO}
+       AND ${SQL_BAJO_TOPE_DIARIO}
      ORDER BY cc.proximo_intento_en
      LIMIT $1`,
     [Math.min(LOTE_POR_TICK, cupo)]
@@ -101,8 +103,18 @@ async function originarLlamadaContacto(
   );
   if (tomado.rows.length === 0) return;
 
+  // Límite diario alcanzado: el contacto vuelve a quedar pendiente, sin gastar un intento.
+  if (!(await apartarCupoDiario(contacto.empresa_id))) {
+    await pool.query(
+      `UPDATE campana_contactos SET estado = 'pendiente', intentos = GREATEST(intentos - 1, 0), llamando_desde = NULL WHERE id = $1`,
+      [contacto.id]
+    );
+    return;
+  }
+
   const twilioEmpresa = await clienteTwilioEmpresa(contacto.empresa_id);
   if (!twilioEmpresa) {
+    await devolverCupoDiario(contacto.empresa_id);
     await pool.query(`UPDATE campana_contactos SET estado = 'fallida' WHERE id = $1`, [contacto.id]);
     console.error(`[campaña] empresa ${contacto.empresa_id} sin credenciales Twilio, contacto ${contacto.id} marcado fallido`);
     return;
@@ -133,6 +145,7 @@ async function originarLlamadaContacto(
     });
   } catch (err) {
     console.error(`[campaña] error originando llamada a ${contacto.numero}:`, err);
+    await devolverCupoDiario(contacto.empresa_id);
     await reprogramarOFallar(contacto.id, contacto.campana_id);
   }
 }

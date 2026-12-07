@@ -1717,6 +1717,19 @@ export interface EstadoColaIA {
   fallidas_hoy: number;
   horario: { desde: string | null; hasta: string | null; dias: number[] | null; zona: string };
   en_horario: boolean;
+  diario?: { maximo: number | null; usadas: number };
+}
+
+export async function guardarLimiteDiarioIA(maximo: number | null): Promise<void> {
+  const res = await fetch(new URL("/api/llamadas-ia/limite-diario", BACKEND_URL), {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ empresaId: EMPRESA_ID, maximo }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error ?? `Error guardando el límite: HTTP ${res.status}`);
+  }
 }
 
 export async function obtenerColaIA(): Promise<EstadoColaIA> {
